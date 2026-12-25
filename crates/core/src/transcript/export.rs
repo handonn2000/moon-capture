@@ -5,7 +5,7 @@ use jiff::ZonedDateTime;
 use super::{Sentence, Transcript, Word, merge::text};
 use crate::{locale::Locale, session::Source};
 
-/// Longest subtitle, in characters and in time.
+/// Longest subtitle, in characters and in time of speech.
 const CUE: usize = 84;
 const CUE_MS: u64 = 6_000;
 
@@ -114,12 +114,27 @@ fn name(source: Source, locale: Locale) -> &'static str {
     }
 }
 
-/// Cuts a sentence into subtitles of similar length, so that no word is left alone.
+/// Cuts a sentence into as few subtitles as possible, of similar length, so that no word is left
+/// alone.
 fn cues_of(words: &[Word]) -> Vec<&[Word]> {
-    let size = |w: &[Word]| w.iter().map(|w| w.text.chars().count() + 1).sum::<usize>();
-    let (Some(first), Some(last)) = (words.first(), words.last()) else { return Vec::new() };
-    let time = last.end_ms.saturating_sub(first.start_ms).div_ceil(CUE_MS);
-    let parts = size(words).div_ceil(CUE).max(usize::try_from(time).unwrap_or(1)).max(1);
+    let time = |w: &[Word]| w[w.len() - 1].end_ms.saturating_sub(w[0].start_ms);
+    let fits = |cue: &&[Word]| cue.len() == 1 || (size(cue) <= CUE && time(cue) <= CUE_MS);
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let by_time = usize::try_from(time(words).div_ceil(CUE_MS)).unwrap_or(1);
+    let mut parts = size(words).div_ceil(CUE).max(by_time).max(1);
+    loop {
+        let cues = split(words, parts);
+        if parts >= words.len() || cues.iter().all(fits) {
+            return cues;
+        }
+        parts += 1;
+    }
+}
+
+/// Cuts words into parts of similar length. There can be fewer parts, but no empty ones.
+fn split(words: &[Word], parts: usize) -> Vec<&[Word]> {
     let (total, mut cues, mut at) = (size(words), Vec::new(), 0);
     for part in 1..=parts {
         let mut end = at + 1;
@@ -132,6 +147,11 @@ fn cues_of(words: &[Word]) -> Vec<&[Word]> {
         at = end;
     }
     cues
+}
+
+/// Characters of a text, with the spaces between its words.
+fn size(words: &[Word]) -> usize {
+    (words.iter().map(|word| word.text.chars().count() + 1).sum::<usize>()).saturating_sub(1)
 }
 
 fn clock(ms: u64, separator: char) -> String {
@@ -228,7 +248,8 @@ mod tests {
             let cues = cues_of(&words);
             prop_assert_eq!(&cues.concat(), &words);
             for cue in cues {
-                prop_assert!(text(cue).chars().count() <= CUE + 12);
+                let time = cue[cue.len() - 1].end_ms - cue[0].start_ms;
+                prop_assert!(text(cue).chars().count() <= CUE && time <= CUE_MS);
             }
         }
     }
