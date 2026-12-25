@@ -498,8 +498,8 @@ kept up to date here.
 | 0 | Plan, repository, continuous integration | done |
 | 1 | Core library | done |
 | 2 | Transcriber | done |
-| 3 | Capture | done. Next: a recording of three hours |
-| 4 | Menu-bar app | built, looks right. The way from click to transcript works on macOS 26. Next: the rest of the rehearsal, and macOS 15 and 27 |
+| 3 | Capture | done. A recording of three hours is part of phase 6 |
+| 4 | Menu-bar app | built. Recording the screen works from click to transcript on macOS 26 and 27. Next: choosing a window or an app recorded nothing. That is corrected, but not checked on a Mac yet |
 | 5 | Packaging and release | the bundle works. Next: the disk image |
 | 6 | Real meetings, tuning | not started |
 

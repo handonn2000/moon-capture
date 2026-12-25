@@ -14,9 +14,14 @@ Vietnamese meetings with English words in them. Nothing is uploaded.
   and writes the transcript while the meeting runs.
 - After "Stop" you find `meeting.mp4`, `meeting.srt` and `meeting.md` next to each other.
 
-## Build and install
+## Install
 
-There is no release yet, so the app has to be built on a Mac. It needs
+Get the `.dmg` from the [releases](https://github.com/handonn2000/moon-capture/releases), open it
+and drag MoonCapture to Applications. Apple has not checked the app, because that needs a paid
+developer account, so macOS refuses to open it the first time. Then go to System Settings >
+Privacy & Security and choose "Open Anyway" next to MoonCapture.
+
+If there is no release yet, or to change the app, build it on a Mac. That needs
 [Rust](https://rustup.rs), CMake (`brew install cmake`) and Xcode's command line tools. With the
 tools of Xcode 26 or newer, the app has Liquid Glass on macOS 26.
 
