@@ -348,8 +348,7 @@ every 10 s the free disk space.
 (`replayd`) that all apps share. It can end a stream with an error. It can also get stuck, and
 then there is neither an answer nor a sample nor an error
 ([1](https://developer.apple.com/forums/thread/772365),
-[2](https://developer.apple.com/forums/thread/812355),
-[3](https://developer.apple.com/forums/thread/759218)). `Supply` in `core` decides for each
+[2](https://developer.apple.com/forums/thread/812355)). `Supply` in `core` decides for each
 stream when a new one is needed:
 
 - macOS has not answered for 4 s. The next attempts get 8, 16 and 32 s, because the user may
@@ -360,6 +359,13 @@ stream when a new one is needed:
 
 A stream that was given up and starts after all is stopped again. The two streams of a
 recording never start at the same time.
+
+The service keeps one connection for each program, and it knows a program by its path. Two
+processes of the same program take it from each other, hundreds of times in a second, and
+neither gets an answer (seen in the log of `replayd` on macOS 26.7, and
+[by others](https://developer.apple.com/forums/thread/759218)). So only one MoonCapture runs at
+a time: a second one ends before it asks macOS for anything. A test that needs a second
+recorder starts a copy of the program.
 
 ### 5.7 Transcriber
 

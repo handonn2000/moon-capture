@@ -1142,7 +1142,12 @@ mod tests {
     #[ignore = "records the screen"]
     fn a_killed_recording_can_be_played() {
         let (folder, _keep) = folder("killed");
-        let mut child = process::Command::new(env::current_exe().unwrap())
+        // macOS keeps one connection for each program and knows a program by its path. Another
+        // process of this one would take it away, and this one would take it back, all the time.
+        let place = tempfile::tempdir().unwrap();
+        let copy = place.path().join("recorder");
+        fs::copy(env::current_exe().unwrap(), &copy).unwrap();
+        let mut child = process::Command::new(copy)
             .args(["--ignored", "--exact", "recorder::tests::record_until_killed", "--nocapture"])
             .env("MOONCAPTURE_KILLED", &folder)
             .spawn()
