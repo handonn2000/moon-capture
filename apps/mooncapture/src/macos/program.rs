@@ -164,8 +164,6 @@ pub(super) fn icon_clicked() {
             let items = program.app.borrow().menu();
             program.icon.open_menu(&items);
         } else {
-            // macOS does not always say that the picker was closed.
-            program.picking.set(false);
             program.icon.toggle(&program.app.borrow());
             program.look();
         }
@@ -184,6 +182,12 @@ pub(super) fn turn_to(page: Page) {
             program.draw_soon();
         }
     });
+}
+
+/// The panel is about to open.
+pub(super) fn panel_opening() {
+    // macOS does not always say that the picker was closed.
+    with(|program| program.picking.set(false));
 }
 
 /// The panel begins to close.

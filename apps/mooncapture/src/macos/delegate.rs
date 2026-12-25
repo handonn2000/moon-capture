@@ -59,6 +59,11 @@ define_class!(
 
     // SAFETY: the methods have the types that the protocol asks for.
     unsafe impl NSPopoverDelegate for Delegate {
+        #[unsafe(method(popoverWillShow:))]
+        fn panel_opening(&self, _notification: &NSNotification) {
+            program::panel_opening();
+        }
+
         #[unsafe(method(popoverWillClose:))]
         fn panel_closing(&self, _notification: &NSNotification) {
             program::panel_closing();

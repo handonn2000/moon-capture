@@ -167,7 +167,10 @@ impl StatusItem {
     /// The icon, if the user can see it.
     fn visible_button(&self) -> Option<Retained<NSStatusBarButton>> {
         let button = self.item.button(self.mtm)?;
-        let seen = button.window()?.occlusionState().contains(NSWindowOcclusionState::Visible);
+        let window = button.window()?;
+        // macOS 27 calls an icon visible that has no place on a screen.
+        let seen = window.screen().is_some()
+            && window.occlusionState().contains(NSWindowOcclusionState::Visible);
         (seen && self.item.isVisible()).then_some(button)
     }
 
