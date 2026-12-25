@@ -458,6 +458,7 @@ and is renamed only when the hash is right. Models are not part of the app bundl
 
 | Event | What happens |
 |---|---|
+| The menu bar is full, or the camera of a MacBook covers the icon | Whoever opens the app again gets the panel in the middle, below the menu bar. It says why |
 | Screen may not be recorded | The app explains which switch to turn on and opens that page of System Settings |
 | Microphone was refused | It gets no track. Its switch in the panel says why and leads to System Settings |
 | "Stop sharing" clicked in the menu bar of macOS | The recording ends normally and is saved |
@@ -497,9 +498,9 @@ kept up to date here.
 | 0 | Plan, repository, continuous integration | done |
 | 1 | Core library | done |
 | 2 | Transcriber | done |
-| 3 | Capture | done, except for a long recording |
-| 4 | Menu-bar app | built, looks right on macOS 26. Next: the way from click to transcript on a Mac |
-| 5 | Packaging and release | in progress: written, not yet tried on a Mac |
+| 3 | Capture | done. Next: a recording of three hours |
+| 4 | Menu-bar app | built, looks right. The way from click to transcript works on macOS 26. Next: the rest of the rehearsal, and macOS 15 and 27 |
+| 5 | Packaging and release | the bundle works. Next: the disk image |
 | 6 | Real meetings, tuning | not started |
 
 ### Phase 0: foundation
@@ -541,6 +542,7 @@ Measured with the "Compact" model on Linux, 4 processor threads:
 | The same meeting, killed six times at random moments | Finished after each start. 748 of 775 words are the same as without a kill, the others only differ in wording where a segment was cut. Nothing is lost |
 | MP4 of 3 minutes with the `file` command | 12.5 s |
 | 3 hours and 7 minutes of news, talks and interviews, 19 recordings with known text | 3.46 % of the words wrong, 84.0 % of the English words and names right. ADR 4 measured 3.43 % and 84.2 % before. Took 16 minutes next to other work, at most 619 MB of memory |
+| The first 42 minutes of them with the "Accurate" model | 1.28 % of the words wrong instead of 1.96 %, 89.0 % of the English words and names right instead of 80.8 %. Took 11.5 minutes, at most 1.6 GB of memory |
 
 ### Phase 3: capture
 
@@ -555,7 +557,7 @@ Measured with the "Compact" model on Linux, 4 processor threads:
 *Done when* a Mac records ten minutes with pause and resume, the file has the tracks
 from 5.4 with equal length, and a killed recording plays.
 
-Measured on the machines of GitHub, macOS 15 and 26, with recordings of 5 to 12 seconds:
+Measured on the machines of GitHub, macOS 15 and 26:
 
 | Check | Result |
 |---|---|
@@ -563,6 +565,9 @@ Measured on the machines of GitHub, macOS 15 and 26, with recordings of 5 to 12 
 | One window at 60 pictures per second, with all sound of the Mac | 308 pictures in 5.13 s |
 | A tone that another program plays at a level of 0.25 | 0.25 on the track of the Mac and in the mix, silence on the microphone |
 | Killed after 12.1 s | The movie has 11.1 s and plays |
+| The service of macOS that captures is killed | The recording goes on after 10.3 s. The tracks stay equally long |
+| The same service stands still for 15 s | The recording goes on 0.3 s after the service |
+| Ten minutes with a tone in each minute, macOS 26 | All 18,010 pictures. The tracks are equally long to a millisecond, and each tone is in its place. 55 to 59 MB of memory, 15 % of one processor core |
 | Bytes that could not be read, dropped sound | None |
 
 ### Phase 4: menu-bar app
@@ -572,7 +577,7 @@ Measured on the machines of GitHub, macOS 15 and 26, with recordings of 5 to 12 
 - [x] Settings window, first start
 - [x] Starting, watching and restarting the transcriber
 - [x] Recovery at start, notifications, safe quit
-- [ ] Rehearsal on macOS 15 and 26: first start, recording with a pause, transcript, quit and
+- [ ] Rehearsal on macOS 15, 26 and 27: first start, recording with a pause, transcript, quit and
       crash while it records
 
 *Done when* a meeting can be recorded from click to transcript without a terminal.
@@ -690,7 +695,7 @@ The repository is public, so GitHub's standard machines are free, the Macs inclu
 - Linux, every push: format, Clippy without warnings, tests, `cargo deny`.
 - macOS on Apple silicon, every push: build of everything, Clippy and tests, among them
   a short real recording. GitHub's Macs allow screen and microphone access.
-- Both the oldest supported macOS and the newest one GitHub offers are used.
+- macOS 15, 26 and 27 are used, from the oldest supported version to the newest one.
 - `Rehearsal`, when a program changes: the real bundle is used like a person would. It records
   the screen while the voice of macOS speaks Vietnamese, pauses, stops and checks the words of the
   transcript. Then it quits and is killed while it records, and has to finish both recordings.
