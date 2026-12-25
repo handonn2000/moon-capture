@@ -49,7 +49,8 @@ struct Options {
 
 fn main() -> ExitCode {
     let task = Task::parse();
-    if !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    let icon_only = matches!(task, Task::Icon);
+    if !cfg!(target_os = "macos") || !(cfg!(target_arch = "aarch64") || icon_only) {
         eprintln!("The app can only be built on a Mac with Apple Silicon.");
         return ExitCode::FAILURE;
     }
