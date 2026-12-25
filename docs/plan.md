@@ -696,7 +696,8 @@ The repository is public, so GitHub's standard machines are free, the Macs inclu
   transcript. Then it quits and is killed while it records, and has to finish both recordings.
   It also takes pictures of the app in more than 20 states.
 - `Long recording`, by hand: records for as many minutes as one asks for.
-- `Release`, for version tags: builds, signs and uploads the disk image to a draft.
+- `Release`, for version tags: builds, signs and uploads the disk image to a draft. By hand: only
+  builds the disk image, which can be downloaded from the page of the run for two weeks.
 
 ---
 
