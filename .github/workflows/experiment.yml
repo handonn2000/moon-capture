@@ -1,0 +1,35 @@
+name: Experiment
+on:
+  push:
+    branches: [experiment-start]
+permissions:
+  contents: read
+concurrency:
+  group: experiment
+  cancel-in-progress: true
+jobs:
+  experiment:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: |
+          sw_vers; csrutil status || true
+          say -v '?' | grep -E "vi_|en_US" | head -5 || true
+          ls -la ~/Library/Group\ Containers/group.com.apple.replayd/ || true
+          plutil -p ~/Library/Group\ Containers/group.com.apple.replayd/ScreenCaptureApprovals.plist || true
+      - run: cargo test -p mooncapture-capture --no-run
+      - run: cargo test -p mooncapture-capture -- --ignored --exact stream::tests::exp_scenarios --nocapture --test-threads 1 2>&1 | grep -E "EXP|panick|test result"
+      - if: always()
+        run: |
+          log show --last 5m --style compact --info --debug --predicate 'process == "replayd" OR (process == "tccd" AND eventMessage CONTAINS "ScreenCapture") OR (subsystem == "com.apple.ReplayKit") OR (subsystem == "com.apple.screencapturekit")' > log.txt || true
+          wc log.txt; cut -c1-330 log.txt | head -c 1300000
+      - if: always()
+        run: cargo test -p mooncapture-capture -- --ignored --skip exp_ --nocapture --test-threads 1

@@ -515,4 +515,116 @@ mod tests {
         while messages.next(Duration::ZERO).is_some() {}
         assert!(messages.next(Duration::from_millis(500)).is_none(), "it still sends something");
     }
+
+    fn exp_plan() -> Plan {
+        Plan {
+            size: PixelSize { width: 640, height: 480 },
+            frame_rate: 30,
+            show_pointer: false,
+            sound: true,
+            microphone: false,
+        }
+    }
+
+    fn time() -> String {
+        jiff::Timestamp::now().to_string()
+    }
+
+    fn capture(who: &str, seconds: f64) -> bool {
+        let patience = std::env::var("EXP_PATIENCE").ok().and_then(|p| p.parse().ok()).unwrap_or(10.0);
+        let patience = Duration::from_secs_f64(patience);
+        let (inbox, messages) = inbox();
+        let asked = Instant::now();
+        let content = Content::main_display().unwrap();
+        println!("EXP {} {who}: content after {:?}", time(), asked.elapsed());
+        let asked = Instant::now();
+        let attempt = Attempt { role: Role::Main, number: 1 };
+        let stream = Stream::start(content.filter(), &exp_plan(), attempt, &inbox).unwrap();
+        loop {
+            match messages.next(Duration::from_millis(50)) {
+                Some(Message::Runs(_)) => break,
+                Some(Message::Ended(_, error)) => {
+                    println!("EXP {} {who}: {error} after {:?}", time(), asked.elapsed());
+                    return false;
+                }
+                _ => {}
+            }
+            if asked.elapsed() > patience {
+                println!("EXP {} {who}: no answer after {:?}", time(), asked.elapsed());
+                return false;
+            }
+        }
+        println!("EXP {} {who}: started after {:?}", time(), asked.elapsed());
+        let end = Instant::now() + Duration::from_secs_f64(seconds);
+        let mut count = 0;
+        while Instant::now() < end {
+            if messages.next(Duration::from_millis(50)).is_some() {
+                count += 1;
+            }
+        }
+        let asked = Instant::now();
+        stop(vec![stream]);
+        println!("EXP {} {who}: stopped in {:?}, {count} messages", time(), asked.elapsed());
+        true
+    }
+
+    #[test]
+    #[ignore = "experiment"]
+    fn exp_child() {
+        let Ok(name) = std::env::var("EXP_CHILD") else { return };
+        let start = Instant::now();
+        println!("EXP {} {name}: process {}", time(), std::process::id());
+        while !capture(&name, 1.0) {
+            if start.elapsed() > Duration::from_secs(30) {
+                println!("EXP {} {name}: gave up", time());
+                return;
+            }
+        }
+        println!("EXP {} {name}: worked after {:?}", time(), start.elapsed());
+        if std::env::var("EXP_HANG").is_ok() {
+            // Captures until it is killed.
+            capture(&name, 60.0);
+        }
+    }
+
+    fn child(name: &str, patience: &str, program: &std::path::Path) -> std::process::Command {
+        let mut command = std::process::Command::new(program);
+        command
+            .args(["--ignored", "--exact", "stream::tests::exp_child", "--nocapture", "--test-threads", "1"])
+            .env("EXP_CHILD", name)
+            .env("EXP_PATIENCE", patience);
+        command
+    }
+
+    #[test]
+    #[ignore = "experiment"]
+    fn exp_scenarios() {
+        let me = std::env::current_exe().unwrap();
+        let run = |name: &str, patience: &str| {
+            println!("EXP {} ---- {name}", time());
+            child(name, patience, &me).status().unwrap();
+        };
+        run("A: first child, the parent has never captured", "3");
+        run("B: next child right after the first has ended", "3");
+        println!("EXP {} ---- parent captures", time());
+        capture("parent", 2.0);
+        run("C: child right after the parent has stopped", "3");
+        run("C2: another one right after it", "3");
+        capture("parent", 2.0);
+        std::thread::sleep(Duration::from_secs(12));
+        run("D: child 12 s after the parent has stopped", "3");
+        capture("parent", 2.0);
+        run("E: child right after the parent has stopped, patient", "30");
+        println!("EXP {} ---- F: a child is killed while it captures", time());
+        let mut killed = child("F1: will be killed", "3", &me).env("EXP_HANG", "1").spawn().unwrap();
+        std::thread::sleep(Duration::from_secs(8));
+        killed.kill().unwrap();
+        killed.wait().unwrap();
+        run("F2: child right after another was killed", "3");
+        capture("parent", 2.0);
+        let copy = std::env::temp_dir().join("other-program");
+        std::fs::copy(&me, &copy).unwrap();
+        println!("EXP {} ---- G", time());
+        child("G: child with another path right after the parent", "3", &copy).status().unwrap();
+    }
 }
