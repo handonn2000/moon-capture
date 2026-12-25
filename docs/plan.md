@@ -500,7 +500,7 @@ kept up to date here.
 | 2 | Transcriber | done |
 | 3 | Capture | done. A recording of three hours is part of phase 6 |
 | 4 | Menu-bar app | built. Recording the screen works from click to transcript on macOS 26 and 27. Next: choosing a window or an app recorded nothing. That is corrected, but not checked on a Mac yet |
-| 5 | Packaging and release | the bundle works. Next: the disk image |
+| 5 | Packaging and release | the disk image and `install.sh` work on a machine of GitHub. Next: a person installs it and goes through the checklist |
 | 6 | Real meetings, tuning | not started |
 
 ### Phase 0: foundation
@@ -585,9 +585,10 @@ Measured on the machines of GitHub, macOS 15 and 26:
 
 ### Phase 5: packaging and release
 
-- [ ] `cargo xtask bundle`: app bundle with helper, icon, `Info.plist`, signature
-- [ ] `cargo xtask dmg`
-- [ ] Release workflow
+- [x] `cargo xtask bundle`: app bundle with helper, icon, `Info.plist`, signature
+- [x] `cargo xtask dmg`
+- [x] Release workflow, which makes a draft
+- [x] `install.sh`, tested by the workflow with the new disk image
 - [ ] Release checklist
 
 *Done when* the `.dmg` of a draft installs and runs on a second Mac account.
