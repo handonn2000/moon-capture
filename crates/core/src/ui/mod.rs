@@ -102,6 +102,8 @@ pub struct System {
     pub display: Option<PixelSize>,
     /// Whether the app opens at login.
     pub login_item: bool,
+    /// Whether macOS hides the icon in the menu bar.
+    pub icon_hidden: bool,
 }
 
 /// What to do later.

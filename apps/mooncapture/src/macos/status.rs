@@ -1,20 +1,23 @@
 //! The icon in the menu bar, with the panel and the menu below it.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     time::{Duration, Instant},
 };
 
 use jiff::ZonedDateTime;
 use mooncapture_core::ui::{App, MenuItem, Status};
-use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
+use objc2::{MainThreadMarker, MainThreadOnly, rc::Retained, runtime::ProtocolObject};
 use objc2_app_kit::{
-    NSAccessibility, NSApplication, NSCellImagePosition, NSEvent, NSEventMask,
-    NSEventModifierFlags, NSEventType, NSFont, NSFontWeightRegular, NSMenu, NSMenuItem, NSPopover,
-    NSPopoverBehavior, NSPopoverDelegate, NSScreen, NSStatusBar, NSStatusItem,
-    NSVariableStatusItemLength,
+    NSAccessibility, NSApplication, NSBackingStoreType, NSCellImagePosition, NSColor, NSEvent,
+    NSEventMask, NSEventModifierFlags, NSEventType, NSFont, NSFontWeightRegular, NSMenu,
+    NSMenuItem, NSPopover, NSPopoverBehavior, NSPopoverDelegate, NSScreen, NSStatusBar,
+    NSStatusBarButton, NSStatusItem, NSVariableStatusItemLength, NSView, NSWindow,
+    NSWindowCollectionBehavior, NSWindowOcclusionState, NSWindowStyleMask,
 };
-use objc2_foundation::{NSNumber, NSPointInRect, NSRectEdge, NSString, ns_string};
+use objc2_foundation::{
+    NSNumber, NSPoint, NSPointInRect, NSRect, NSRectEdge, NSSize, NSString, ns_string,
+};
 
 use super::{
     controls::{add_choices, menu_item, menu_title, on_use},
@@ -31,6 +34,9 @@ const ICON: f64 = 18.0;
 /// time ago stays closed.
 const SAME_CLICK: Duration = Duration::from_millis(250);
 
+/// How long macOS may take to find a place for a new icon.
+const SETTLING: Duration = Duration::from_secs(3);
+
 /// The icon and what belongs to it.
 #[derive(Debug)]
 pub(super) struct StatusItem {
@@ -38,6 +44,9 @@ pub(super) struct StatusItem {
     popover: Retained<NSPopover>,
     panel: Panel,
     shown: RefCell<Option<Status>>,
+    since: Instant,
+    /// The panel hangs on this window while macOS hides the icon.
+    stand_in: OnceCell<Retained<NSWindow>>,
     closed: Cell<Option<Instant>>,
     /// The last menu. Its items send their actions after it was closed.
     menu: RefCell<Option<Retained<NSMenu>>>,
@@ -73,6 +82,8 @@ impl StatusItem {
             popover,
             panel,
             shown: RefCell::default(),
+            since: Instant::now(),
+            stand_in: OnceCell::new(),
             closed: Cell::default(),
             menu: RefCell::default(),
             display: Cell::default(),
@@ -114,28 +125,91 @@ impl StatusItem {
         }
     }
 
-    /// Opens or closes the panel.
+    /// The icon was clicked: opens or closes the panel.
     pub(super) fn toggle(&self, app: &App) {
         let just_closed = self.closed.get().is_some_and(|time| time.elapsed() < SAME_CLICK);
         if self.popover.isShown() {
             self.close();
-        } else if !just_closed {
-            self.open(app);
+        } else if !just_closed && let Some(button) = self.item.button(self.mtm) {
+            self.open_at_icon(app, &button);
         }
     }
 
-    /// Opens the panel below the icon.
-    pub(super) fn open(&self, app: &App) {
-        let Some(button) = self.item.button(self.mtm) else { return };
+    /// Opens the panel below the icon, or in the middle of the screen when macOS hides the icon.
+    /// Does nothing and returns `false` as long as macOS has not found a place for a new icon.
+    pub(super) fn open(&self, app: &App) -> bool {
+        if let Some(button) = self.visible_button() {
+            self.open_at_icon(app, &button);
+        } else if self.since.elapsed() < SETTLING {
+            return false;
+        } else if let Some(view) = self.stand_in() {
+            self.open_below(app, &view);
+        }
+        true
+    }
+
+    fn open_at_icon(&self, app: &App, button: &NSStatusBarButton) {
+        self.open_below(app, button);
+        button.highlight(true);
+    }
+
+    fn open_below(&self, app: &App, view: &NSView) {
         self.update_panel(app);
         NSApplication::sharedApplication(self.mtm).activate();
         let popover = &self.popover;
-        popover.showRelativeToRect_ofView_preferredEdge(button.bounds(), &button, NSRectEdge::MinY);
-        button.highlight(true);
+        popover.showRelativeToRect_ofView_preferredEdge(view.bounds(), view, NSRectEdge::MinY);
         if let Some(window) = self.panel.view.window() {
             window.makeKeyWindow();
             self.display.set(window.screen().as_deref().and_then(display_of));
         }
+    }
+
+    /// The icon, if the user can see it.
+    fn visible_button(&self) -> Option<Retained<NSStatusBarButton>> {
+        let button = self.item.button(self.mtm)?;
+        let seen = button.window()?.occlusionState().contains(NSWindowOcclusionState::Visible);
+        (seen && self.item.isVisible()).then_some(button)
+    }
+
+    /// Whether macOS shows a menu bar without the icon. The bar can be full, the camera of a
+    /// MacBook can be in the way, or the user has switched the icon off in System Settings.
+    pub(super) fn is_hidden(&self) -> bool {
+        // An app in full screen or a setting can hide the whole bar.
+        let bar = NSScreen::mainScreen(self.mtm)
+            .is_some_and(|screen| screen.visibleFrame().max().y < screen.frame().max().y);
+        bar && self.since.elapsed() > SETTLING && self.visible_button().is_none()
+    }
+
+    /// A point in the middle below the menu bar.
+    fn stand_in(&self) -> Option<Retained<NSView>> {
+        let window = self.stand_in.get_or_init(|| {
+            // SAFETY: we own the window, so closing it must not release it as well.
+            let window = unsafe {
+                let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+                    NSWindow::alloc(self.mtm),
+                    NSRect::ZERO,
+                    NSWindowStyleMask::Borderless,
+                    NSBackingStoreType::Buffered,
+                    false,
+                );
+                window.setReleasedWhenClosed(false);
+                window
+            };
+            window.setOpaque(false);
+            window.setBackgroundColor(Some(&NSColor::clearColor()));
+            window.setIgnoresMouseEvents(true);
+            window.setCollectionBehavior(
+                NSWindowCollectionBehavior::MoveToActiveSpace
+                    | NSWindowCollectionBehavior::FullScreenAuxiliary
+                    | NSWindowCollectionBehavior::IgnoresCycle,
+            );
+            window
+        });
+        let area = NSScreen::mainScreen(self.mtm)?.visibleFrame();
+        let point = NSPoint::new(area.mid().x, area.max().y - 1.0);
+        window.setFrame_display(NSRect::new(point, NSSize::new(1.0, 1.0)), false);
+        window.orderFrontRegardless();
+        window.contentView()
     }
 
     pub(super) fn close(&self) {
@@ -191,6 +265,16 @@ impl StatusItem {
 /// For pictures of the panel.
 #[cfg(feature = "tour")]
 impl StatusItem {
+    /// Whether the user can see the icon.
+    pub(super) fn is_visible(&self) -> bool {
+        self.visible_button().is_some()
+    }
+
+    /// Takes the icon away, as a full menu bar does.
+    pub(super) fn hide(&self) {
+        self.item.setVisible(false);
+    }
+
     /// Leaves the panel open when another app comes to the front.
     pub(super) fn stay_open(&self) {
         self.popover.setBehavior(NSPopoverBehavior::ApplicationDefined);

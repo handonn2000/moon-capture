@@ -105,6 +105,9 @@ impl App {
                 blocks.push(self.sources());
             }
         }
+        if self.system.icon_hidden {
+            blocks.push(Block::Warning { text: text.icon_hidden().into(), remedy: None });
+        }
         blocks
     }
 

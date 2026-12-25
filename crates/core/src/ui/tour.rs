@@ -74,6 +74,7 @@ impl Driver {
             devices,
             display: Some(PixelSize { width: 3024, height: 1964 }),
             login_item: false,
+            icon_hidden: false,
         }
     }
 
@@ -263,6 +264,10 @@ pub fn moments(places: &Places, locale: Locale, now: &ZonedDateTime) -> Vec<(&'s
     let mut d = ready.clone();
     d.send(Event::System(System { microphone: Permission::Denied, ..Driver::system() }));
     keep("no-microphone", &d);
+
+    let mut d = recording.clone();
+    d.send(Event::System(System { icon_hidden: true, ..Driver::system() }));
+    keep("hidden-icon", &d);
 
     let mut missing = ready.clone();
     missing.models([SIZES[0].1, SIZES[1].1]);

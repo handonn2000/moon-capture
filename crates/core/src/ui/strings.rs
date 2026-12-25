@@ -85,6 +85,11 @@ texts! {
     window_closed: "The window is closed. The sound is still recorded.",
         "Cửa sổ đã đóng. Tiếng vẫn được ghi.";
 
+    icon_hidden: "macOS hides the icon, usually because the menu bar is full. Open MoonCapture \
+        again to see this panel.",
+        "macOS đang ẩn biểu tượng của app, thường là vì thanh menu hết chỗ. Mở lại app để thấy \
+        bảng này.";
+
     // Permissions
     screen_missing: "Screen recording is not allowed yet", "Chưa có quyền ghi màn hình";
     screen_missing_note: "Turn on MoonCapture in System Settings › Privacy & Security › Screen & \

@@ -134,6 +134,23 @@ fn whatever_is_missing_is_asked_for_first() {
 }
 
 #[test]
+fn a_hidden_icon_is_explained() {
+    let mut d = driver();
+    let explained = |d: &Driver| {
+        let last = d.app.panel(&now()).pop().unwrap();
+        matches!(last, Block::Warning { text, remedy: None } if text.contains("menu bar is full"))
+    };
+    assert!(!explained(&d));
+    d.send(Event::System(System { icon_hidden: true, ..Driver::system() }));
+    assert!(explained(&d));
+    d.start("Zoom");
+    assert!(explained(&d), "nobody can see from the icon that it records");
+    assert_eq!(d.app.status().sign, Sign::Recording, "the recording has no problem");
+    d.send(Event::System(Driver::system()));
+    assert!(!explained(&d));
+}
+
+#[test]
 fn a_refused_microphone_is_not_recorded() {
     let mut d = driver();
     d.send(Event::System(System { microphone: Permission::NotAsked, ..Driver::system() }));

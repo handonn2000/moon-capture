@@ -54,7 +54,8 @@ pub(super) fn begin() {
             Some("quit") => quit(folder.as_ref()),
             Some("crash") => crash(folder.as_ref()),
             Some("next-start") => next_start(folder.as_ref()),
-            _ => Err("The scenes are first-start, quit, crash and next-start.".into()),
+            Some("hidden-icon") => hidden_icon(folder.as_ref()),
+            _ => Err("The scenes are first-start, quit, crash, next-start, hidden-icon.".into()),
         });
         if let Err(error) = result {
             eprintln!("{error}");
@@ -117,7 +118,6 @@ fn crash(folder: &Path) -> Result {
 
 /// What an earlier run has left is finished.
 fn next_start(folder: &Path) -> Result {
-    wait("an icon", SOON, |_| true)?;
     open_panel()?;
     picture(folder, "1-next-start")?;
     let text = transcript(folder, "2-next-done")?;
@@ -125,9 +125,27 @@ fn next_start(folder: &Path) -> Result {
     on_main(|program| program.send(Event::Clicked(Action::Quit)))
 }
 
+/// The menu bar has no room for the icon, and the user opens the app again to reach the panel.
+fn hidden_icon(folder: &Path) -> Result {
+    wait("an icon", SOON, Program::shows_icon)?;
+    on_main(Program::hide_icon)?;
+    wait("no icon", SOON, |program| !program.shows_icon())?;
+    on_main(|_| program::reopened())?;
+    wait("the panel", SOON, |program| !program.windows().is_empty())?;
+    thread::sleep(Duration::from_secs(1));
+    picture(folder, "1-hidden-icon")?;
+    let explained = on_main(|program| {
+        let last = program.app().panel(&ZonedDateTime::now()).pop();
+        matches!(last, Some(Block::Warning { remedy: None, .. }))
+    })?;
+    if !explained {
+        return Err("The panel does not say that the icon is hidden.".into());
+    }
+    on_main(|program| program.send(Event::Clicked(Action::Quit)))
+}
+
 /// Begins to record the screen.
 fn record(folder: &Path) -> Result {
-    wait("an icon", SOON, |_| true)?;
     open_panel()?;
     picture(folder, "2-ready")?;
     press(Action::RecordScreen)?;
@@ -196,6 +214,7 @@ fn has_button(program: &Program, action: &Action) -> bool {
 
 /// Opens the panel with a click on the icon, unless it is open.
 fn open_panel() -> Result {
+    wait("an icon", SOON, Program::shows_icon)?;
     on_main(|program| {
         if program.windows().is_empty() {
             program::icon_clicked();

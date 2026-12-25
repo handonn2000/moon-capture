@@ -227,7 +227,7 @@ pub(super) fn may_quit() -> NSApplicationTerminateReply {
 }
 
 /// What macOS says now. Takes a moment.
-fn system() -> System {
+fn system(icon_hidden: bool) -> System {
     // SAFETY: only asks.
     let login = unsafe { SMAppService::mainAppService().status() };
     System {
@@ -237,6 +237,7 @@ fn system() -> System {
         default_device: device::default_microphone(),
         display: content::main_display_size(),
         login_item: login == SMAppServiceStatus::Enabled,
+        icon_hidden,
     }
 }
 
@@ -250,7 +251,7 @@ impl Program {
         let languages = NSLocale::preferredLanguages();
         let locale = Locale::best(languages.iter().map(|language| language.to_string()));
         let (app, effects) =
-            App::new(places, settings, history, locale, system(), &ZonedDateTime::now());
+            App::new(places, settings, history, locale, system(false), &ZonedDateTime::now());
 
         let log = folders.logs.join("transcriber.log");
         log::make_room(&log);
@@ -368,8 +369,9 @@ impl Program {
         if self.looking.replace(true) {
             return;
         }
-        thread::spawn(|| {
-            let system = system();
+        let icon_hidden = self.icon.is_hidden();
+        thread::spawn(move || {
+            let system = system(icon_hidden);
             post(move |program| {
                 program.looking.set(false);
                 program.send(Event::System(system));
@@ -387,6 +389,15 @@ impl Program {
         }
     }
 
+    /// Opens the panel as soon as the icon has its place.
+    fn show_panel(&'static self) {
+        if self.icon.open(&self.app.borrow()) {
+            self.look();
+        } else {
+            later(Duration::from_millis(100), Self::show_panel);
+        }
+    }
+
     fn has_window(&self) -> bool {
         self.settings.get().is_some_and(|settings| settings.window.isVisible())
             || self.welcome.get().is_some_and(|welcome| welcome.window.isVisible())
@@ -395,10 +406,7 @@ impl Program {
     fn carry_out(&'static self, effect: Effect) {
         match effect {
             Effect::ClosePanel => self.icon.close(),
-            Effect::ShowPanel => {
-                self.icon.open(&self.app.borrow());
-                self.look();
-            }
+            Effect::ShowPanel => self.show_panel(),
             Effect::ShowSettings(page) => self.show_settings(page),
             Effect::ShowWelcome => self.show_welcome(),
             Effect::CloseWelcome => {
@@ -609,6 +617,14 @@ impl Program {
             all.extend(self.icon.windows());
         }
         all
+    }
+
+    pub(super) fn shows_icon(&'static self) -> bool {
+        self.icon.is_visible()
+    }
+
+    pub(super) fn hide_icon(&'static self) {
+        self.icon.hide();
     }
 }
 
