@@ -176,7 +176,6 @@ fn closing_the_picker_changes_nothing() {
     let before = d.app.panel(&now());
     d.click(Action::Choose);
     d.send(Event::NotChosen);
-    assert_eq!(d.send(Event::Chosen(None)), [], "nobody asked for it");
     assert_eq!(d.app.panel(&now()), before);
     // macOS does not always say that it is closed.
     d.click(Action::Choose);
@@ -188,6 +187,20 @@ fn closing_the_picker_changes_nothing() {
     assert!(cards(&d.app).is_empty(), "a new try");
     d.send(Event::ChoosingFailed(CaptureError::ScreenNotAllowed));
     assert_eq!(cards(&d.app), ["Screen recording is not allowed yet"]);
+}
+
+#[test]
+fn what_was_chosen_is_recorded_once() {
+    let mut d = driver();
+    d.click(Action::Choose);
+    // macOS can say that the picker was closed although the user goes on to choose.
+    d.send(Event::NotChosen);
+    let effects = d.send(Event::Chosen(Some("Zoom".into())));
+    assert_eq!(order(&effects).session.as_ref().unwrap().1.title, "Zoom");
+    assert_eq!(d.send(Event::Chosen(Some("Mail".into()))), [], "it records already");
+    d.click(Action::Quit);
+    d.finish(Reason::Asked, 0, None);
+    assert_eq!(d.send(Event::Chosen(Some("Mail".into()))), [], "the app is about to end");
 }
 
 #[test]

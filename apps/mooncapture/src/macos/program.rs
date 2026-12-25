@@ -119,6 +119,8 @@ pub(super) struct Program {
     looking: Cell<bool>,
     watching: Cell<bool>,
     choosing_folder: Cell<bool>,
+    /// Whether the picker of macOS may be open.
+    picking: Cell<bool>,
     quitting: Cell<Quitting>,
     delegate: Retained<Delegate>,
     icon: StatusItem,
@@ -162,6 +164,8 @@ pub(super) fn icon_clicked() {
             let items = program.app.borrow().menu();
             program.icon.open_menu(&items);
         } else {
+            // macOS does not always say that the picker was closed.
+            program.picking.set(false);
             program.icon.toggle(&program.app.borrow());
             program.look();
         }
@@ -187,13 +191,9 @@ pub(super) fn panel_closing() {
     with(|program| program.icon.closing());
 }
 
-/// The panel is closed. The app that was in front before gets the keyboard back.
+/// The panel is closed.
 pub(super) fn panel_closed() {
-    with(|program| {
-        if !program.has_window() && !program.choosing_folder.get() && !program.icon.is_open() {
-            NSApplication::sharedApplication(program.mtm).hide(None);
-        }
-    });
+    with(Program::step_back);
 }
 
 /// A window begins to close.
@@ -268,6 +268,7 @@ impl Program {
             looking: Cell::new(false),
             watching: Cell::new(false),
             choosing_folder: Cell::new(false),
+            picking: Cell::new(false),
             quitting: Cell::new(Quitting::No),
             icon: StatusItem::new(ProtocolObject::from_ref(&*delegate), mtm),
             delegate,
@@ -399,6 +400,18 @@ impl Program {
         }
     }
 
+    /// Gives the keyboard back to the app that was in front before, unless we still need it. The
+    /// picker belongs to us as long as it is open, so the app must not hide then.
+    fn step_back(&'static self) {
+        let needed = self.has_window()
+            || self.icon.is_open()
+            || self.choosing_folder.get()
+            || self.picking.get();
+        if !needed {
+            NSApplication::sharedApplication(self.mtm).hide(None);
+        }
+    }
+
     fn has_window(&self) -> bool {
         self.settings.get().is_some_and(|settings| settings.window.isVisible())
             || self.welcome.get().is_some_and(|welcome| welcome.window.isVisible())
@@ -425,7 +438,10 @@ impl Program {
             Effect::AskNotices => self.notices.ask(),
             Effect::SetLoginItem(on) => self.set_login_item(on),
 
-            Effect::OpenPicker => self.picker().open(),
+            Effect::OpenPicker => {
+                self.picking.set(true);
+                self.picker().open();
+            }
             Effect::TakeScreen => {
                 let display = self.icon.display();
                 thread::spawn(move || {
@@ -495,6 +511,8 @@ impl Program {
                         Choice::Nothing => program.send(Event::NotChosen),
                         Choice::Failed(error) => program.chosen(Err(error)),
                     }
+                    program.picking.set(false);
+                    program.step_back();
                 });
             })
         })

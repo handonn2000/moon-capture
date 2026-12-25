@@ -117,6 +117,7 @@ impl Picker {
 
     /// Opens the picker.
     pub fn open(&self) {
+        tracing::info!("opening the picker");
         // SAFETY: we are on the main thread.
         unsafe {
             self.picker.setActive(true);

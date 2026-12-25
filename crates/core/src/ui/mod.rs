@@ -571,9 +571,10 @@ impl App {
         vec![Effect::ClosePanel, way]
     }
 
-    /// Something was chosen, so the recording begins.
+    /// Something was chosen, so the recording begins. That counts even if macOS has said before
+    /// that the picker was closed.
     fn begin(&mut self, app: Option<String>, now: &ZonedDateTime) -> Vec<Effect> {
-        if self.phase != Phase::Choosing {
+        if self.is_recording() || self.quitting {
             return Vec::new();
         }
         let title = app.unwrap_or_else(|| self.text().whole_screen().to_owned());
