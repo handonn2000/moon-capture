@@ -243,7 +243,6 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         };
         let spools = if session.is_some() { sources.len() as u64 * SPEECH_BYTES } else { 0 };
         let bytes_per_second = Movie::bytes_per_second(video, &tracks) + spools;
-        let mut microphone = choose_microphone(&settings, None);
 
         // The sound of a stream is that of its picture. If all sound is wanted together with one
         // window, it needs a stream of its own.
@@ -268,7 +267,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
                 return Err(CaptureError::File(error.to_string()));
             }
         };
-        let main = match start_main(&content, &plan, &mut microphone, inbox) {
+        let main = match Stream::start(content.filter(), &plan, inbox) {
             Ok(main) => main,
             Err(error) => {
                 movie.discard();
@@ -298,7 +297,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             lost: None,
             system_sound: None,
             needs_system_sound,
-            microphone,
+            microphone: None,
             asked_microphone: None,
             bad_buffers: Count::default(),
             bad_microphones: Count::default(),
@@ -312,6 +311,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         };
         let session = recording.speech.as_ref().map(|s| s.session.dir().to_path_buf());
         (recording.report)(Event::Started { session, bytes_per_second });
+        recording.follow_microphone();
         if needs_system_sound && !recording.start_system_sound() {
             (recording.report)(Event::SystemSound(false));
         }
@@ -466,10 +466,11 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
     /// wants.
     fn look_after_streams(&mut self) -> Option<Reason> {
         if let Some((since, reason)) = &self.lost {
-            match start_main(&self.content, &self.plan, &mut self.microphone, self.inbox) {
+            match Stream::start(self.content.filter(), &self.plan, self.inbox) {
                 Ok(main) => {
                     self.main = Some(main);
-                    (self.lost, self.asked_microphone) = (None, None);
+                    self.lost = None;
+                    (self.microphone, self.asked_microphone) = (None, None);
                     (self.report)(Event::Interrupted(false));
                 }
                 Err(error) => {
@@ -508,19 +509,22 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             // People go on talking while the window of a meeting is closed.
             *since = Instant::now();
         }
+        let asked = self.asked_microphone.as_ref().map(|(device, _)| device);
+        let microphone = asked.or(self.microphone.as_ref());
         (self.report)(Event::Progress(Progress {
             length,
             paused,
             system,
             microphone: self.assembler.level(Source::Microphone),
             microphone_works: self.assembler.take_works(Source::Microphone),
-            microphone_name: self.microphone.as_ref().map(|device| device.name.clone()),
+            microphone_name: microphone.map(|device| device.name.clone()),
             free: self.free,
         }));
     }
 
-    /// Goes on with another microphone if the user changed it, or if ours is gone. macOS does
-    /// not do that by itself. The recording does not wait for the answer.
+    /// Asks for the microphone that should be recorded now. That is another one if the user has
+    /// changed it, or if ours is gone, because macOS does not follow by itself. The recording
+    /// does not wait for the answer.
     fn follow_microphone(&mut self) {
         let asked = |(_, since): &(Device, Instant)| since.elapsed() < CHANGE;
         if !self.plan.microphone || self.asked_microphone.as_ref().is_some_and(asked) {
@@ -542,12 +546,12 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         };
         match result {
             Ok(()) => {
-                tracing::info!(waited = ?since.elapsed(), "the microphone was changed");
+                tracing::info!(waited = ?since.elapsed(), "the microphone has joined");
                 self.microphone = Some(device);
             }
             // Tried again the next time.
             Err(error) if self.bad_microphones.is_news() => {
-                tracing::warn!(%error, "the microphone was not changed");
+                tracing::warn!(%error, "the microphone cannot be used");
             }
             Err(_) => {}
         }
@@ -555,7 +559,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
 
     fn start_system_sound(&mut self) -> bool {
         let stream = everything()
-            .and_then(|filter| Stream::start(&filter, &Plan::system_sound(), None, self.inbox));
+            .and_then(|filter| Stream::start(&filter, &Plan::system_sound(), self.inbox));
         match stream {
             Ok(stream) => self.system_sound = Some(stream),
             Err(error) if self.bad_streams.is_news() => {
@@ -656,26 +660,6 @@ impl<R: Fn(Event)> fmt::Debug for Recording<'_, R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Recording").finish_non_exhaustive()
     }
-}
-
-/// Starts the stream with the picture. Goes on without the microphone if that does not work.
-fn start_main(
-    content: &Content,
-    plan: &Plan,
-    microphone: &mut Option<Device>,
-    inbox: &Inbox,
-) -> Result<Stream, CaptureError> {
-    let start = |id| Stream::start(content.filter(), plan, id, inbox);
-    let Some(Device { id, .. }) = microphone else { return start(None) };
-    let error = match start(Some(id)) {
-        Ok(stream) => return Ok(stream),
-        Err(error) if error.is_refusal() => return Err(error),
-        Err(error) => error,
-    };
-    let stream = start(None)?;
-    tracing::warn!(%error, "the microphone cannot be used");
-    *microphone = None;
-    Ok(stream)
 }
 
 /// The microphone that should be recorded now. Nothing if there is none, or if we may not.

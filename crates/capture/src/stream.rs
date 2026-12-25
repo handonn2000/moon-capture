@@ -44,10 +44,6 @@ const FRAMES: isize = 8;
 /// How long macOS may take to start or stop a stream.
 const PATIENCE: Duration = Duration::from_secs(10);
 
-/// The same if a microphone is part of it. macOS usually needs less than half a second. When it
-/// does not answer, the recording should begin without the microphone, and soon.
-const PATIENCE_WITH_MICROPHONE: Duration = Duration::from_secs(4);
-
 /// The two streams of a recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
@@ -148,7 +144,7 @@ pub(crate) struct Plan {
     pub(crate) show_pointer: bool,
     /// Whether to deliver the sound of the content.
     pub(crate) sound: bool,
-    /// Whether to deliver a microphone.
+    /// Whether to be ready for a microphone.
     pub(crate) microphone: bool,
 }
 
@@ -259,15 +255,16 @@ pub(crate) struct Stream {
 }
 
 impl Stream {
-    /// Starts to capture and waits until macOS says that it does. `microphone` is the device to
-    /// begin with.
+    /// Starts to capture and waits until macOS says that it does.
+    ///
+    /// The microphone always joins later with [`Self::use_microphone`]. When something is wrong
+    /// with it, macOS may not answer for a long time, and nothing would be recorded until then.
     pub(crate) fn start(
         filter: &SCContentFilter,
         plan: &Plan,
-        microphone: Option<&str>,
         inbox: &Inbox,
     ) -> Result<Self, CaptureError> {
-        let configuration = configuration(plan, microphone);
+        let configuration = configuration(plan);
         let output = Output::new(inbox.clone(), plan.role);
         // SAFETY: filter and configuration are complete.
         let stream = unsafe {
@@ -304,8 +301,7 @@ impl Stream {
             queues.push(queue);
         }
         let asked = Instant::now();
-        let patience = if microphone.is_some() { PATIENCE_WITH_MICROPHONE } else { PATIENCE };
-        let started = wait("starting the recording", patience, |done| {
+        let started = wait("starting the recording", PATIENCE, |done| {
             // SAFETY: the handler can be called on any thread.
             unsafe { stream.startCaptureWithCompletionHandler(Some(done)) };
         });
@@ -325,11 +321,15 @@ impl Stream {
         Ok(Self { stream, configuration, _output: output, _queues: queues, running: true })
     }
 
-    /// Asks for another microphone. Pictures and sound go on meanwhile, and the answer is a
-    /// [`Message::Microphone`].
+    /// Asks for a microphone, or for another one. Pictures and sound go on meanwhile, and the
+    /// answer is a [`Message::Microphone`].
     pub(crate) fn use_microphone(&self, id: &str, inbox: &Inbox) {
         // The whole configuration has to be given again, or macOS forgets the rest.
-        set_microphone(&self.configuration, Some(id));
+        // SAFETY: the identifier comes from macOS.
+        unsafe {
+            self.configuration.setCaptureMicrophone(true);
+            self.configuration.setMicrophoneCaptureDeviceID(Some(&NSString::from_str(id)));
+        }
         let (id, inbox) = (id.to_owned(), inbox.clone());
         let handler = RcBlock::new(move |error: *mut NSError| {
             // SAFETY: we get a living object or null.
@@ -371,7 +371,7 @@ impl Drop for Stream {
     }
 }
 
-fn configuration(plan: &Plan, microphone: Option<&str>) -> Retained<SCStreamConfiguration> {
+fn configuration(plan: &Plan) -> Retained<SCStreamConfiguration> {
     // SAFETY: the values are in the ranges that ScreenCaptureKit allows.
     unsafe {
         let c = SCStreamConfiguration::new();
@@ -388,18 +388,7 @@ fn configuration(plan: &Plan, microphone: Option<&str>) -> Retained<SCStreamConf
         c.setSampleRate(48_000);
         c.setChannelCount(2);
         c.setExcludesCurrentProcessAudio(true);
-        if plan.microphone {
-            set_microphone(&c, microphone);
-        }
         c
-    }
-}
-
-fn set_microphone(configuration: &SCStreamConfiguration, id: Option<&str>) {
-    // SAFETY: the identifier comes from macOS. Without one, no microphone is opened.
-    unsafe {
-        configuration.setCaptureMicrophone(id.is_some());
-        configuration.setMicrophoneCaptureDeviceID(id.map(NSString::from_str).as_deref());
     }
 }
 
@@ -426,7 +415,7 @@ mod tests {
         };
         let (inbox, messages) = inbox();
         let content = Content::main_display().unwrap();
-        let stream = Stream::start(content.filter(), &plan, None, &inbox).unwrap();
+        let stream = Stream::start(content.filter(), &plan, &inbox).unwrap();
         // Counts pictures, sound and microphone, until something comes that we wait for.
         let mut count = [0; 3];
         let mut listen = |limit: Duration, wanted: &dyn Fn(&Message) -> bool| {

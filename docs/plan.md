@@ -320,6 +320,9 @@ HEVC gives about 3 Mbit/s.
   Audio in ScreenCaptureKit is scoped by the picture filter, so one stream cannot do
   both. This is BetterCapture's approach.
 - MoonCapture's own sounds are excluded.
+- A stream always starts without the microphone, which joins right after it. macOS can take
+  seconds to answer for a microphone, for example while it asks for the permission or while
+  another program lets go of it. The picture and the other side must not wait for that.
 - When the default microphone changes, the running stream is switched to the new
   device with `updateConfiguration`. macOS does not do this by itself.
 
