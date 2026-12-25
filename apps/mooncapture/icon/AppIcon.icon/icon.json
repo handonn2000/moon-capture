@@ -1,0 +1,36 @@
+{
+  "fill-specializations" : [
+    { "value" : { "linear-gradient" : [ "srgb:0.25490,0.28627,0.65882,1.00000", "srgb:0.05098,0.06275,0.18824,1.00000" ], "orientation" : { "start" : { "x" : 0.5, "y" : 0 }, "stop" : { "x" : 0.5, "y" : 1 } } } },
+    { "appearance" : "dark", "value" : { "linear-gradient" : [ "srgb:0.16863,0.17255,0.21961,1.00000", "srgb:0.03137,0.03137,0.05098,1.00000" ], "orientation" : { "start" : { "x" : 0.5, "y" : 0 }, "stop" : { "x" : 0.5, "y" : 1 } } } }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "fill" : { "linear-gradient" : [ "srgb:1.00000,0.49804,0.49020,1.00000", "srgb:1.00000,0.18431,0.23137,1.00000" ], "orientation" : { "start" : { "x" : 0.5, "y" : 0.31 }, "stop" : { "x" : 0.5, "y" : 0.53 } } },
+          "image-name" : "light.svg",
+          "name" : "light"
+        }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "specular" : true,
+      "translucency" : { "enabled" : true, "value" : 0.3 }
+    },
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            { "value" : { "linear-gradient" : [ "srgb:1.00000,1.00000,1.00000,1.00000", "srgb:0.77647,0.81569,1.00000,1.00000" ], "orientation" : { "start" : { "x" : 0.5, "y" : 0.18 }, "stop" : { "x" : 0.5, "y" : 0.8 } } } },
+            { "appearance" : "dark", "value" : { "linear-gradient" : [ "srgb:0.93333,0.94510,1.00000,1.00000", "srgb:0.62353,0.69020,1.00000,1.00000" ], "orientation" : { "start" : { "x" : 0.5, "y" : 0.18 }, "stop" : { "x" : 0.5, "y" : 0.8 } } } }
+          ],
+          "image-name" : "moon.svg",
+          "name" : "moon"
+        }
+      ],
+      "shadow" : { "kind" : "neutral", "opacity" : 0.5 },
+      "specular" : true,
+      "translucency" : { "enabled" : true, "value" : 0.3 }
+    }
+  ],
+  "supported-platforms" : { "squares" : [ "macOS" ] }
+}

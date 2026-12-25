@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
-members = ["apps/mooncapture", "apps/transcriber", "crates/capture", "crates/core", "crates/speech"]
+members = [
+  "apps/mooncapture",
+  "apps/transcriber",
+  "crates/capture",
+  "crates/core",
+  "crates/speech",
+  "xtask",
+]
 
 [workspace.package]
 version = "0.1.0"

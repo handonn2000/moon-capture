@@ -1,3 +1,7 @@
 # The oldest macOS that MoonCapture runs on, for Rust and C++ code alike.
 [env]
 MACOSX_DEPLOYMENT_TARGET = "15.2"
+
+# `cargo xtask bundle` builds the app.
+[alias]
+xtask = "run --quiet --package xtask --"
