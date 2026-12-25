@@ -41,8 +41,9 @@ and takes 49 s for a three-hour transcript on one thread.
 
 ## Not yet known
 
-Speed and memory with Metal on a Mac, regional accents in meetings, people talking over
-each other, and two tracks at once. Phase 6 of the plan measures these.
+Speed and memory with Metal on a Mac, and people talking over each other. Phase 6 of the plan
+measures these. Two tracks at once and the accents of all provinces were measured with the
+finished program: see phase 2 of the [plan](../plan.md#phase-2-transcriber).
 
 ## Consequences
 

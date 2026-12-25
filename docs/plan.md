@@ -543,6 +543,7 @@ Measured with the "Compact" model on Linux, 4 processor threads:
 | MP4 of 3 minutes with the `file` command | 12.5 s |
 | 3 hours and 7 minutes of news, talks and interviews, 19 recordings with known text | 3.46 % of the words wrong, 84.0 % of the English words and names right. ADR 4 measured 3.43 % and 84.2 % before. Took 16 minutes next to other work, at most 619 MB of memory |
 | The first 42 minutes of them with the "Accurate" model | 1.28 % of the words wrong instead of 1.96 %, 89.0 % of the English words and names right instead of 80.8 %. Took 11.5 minutes, at most 1.6 GB of memory |
+| 560 interviews from all 63 provinces, three hours of speech from the test part of [ViMD](https://aclanthology.org/2024.emnlp-main.426) | 10.1 % of the words wrong: 7.6 % in the South, 9.1 % in the North, 14.0 % in the Centre, where Quảng Bình and Bình Định are the hardest with 22 %. Counted as the authors do, it is 11.5 %. The best model of their paper, which was trained on this collection, has 12.2 % |
 
 ### Phase 3: capture
 
@@ -596,7 +597,7 @@ Measured on the machines of GitHub, macOS 15 and 26:
 - [ ] 3-hour soak test with memory, drift and disk measurements
 - [ ] Zoom, Google Meet in Chrome and Safari, Teams, with and without headphones
 - [ ] Bluetooth headset, microphone change during the recording
-- [ ] Accuracy on real two-sided meetings with regional accents
+- [ ] Accuracy on real two-sided meetings. Accents from the Centre need a look at the "Accurate" model
 - [ ] Tuning of echo removal and segment settings on these recordings
 
 *Done when* the goals in 1.3 are measured and met.
