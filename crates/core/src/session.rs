@@ -127,8 +127,12 @@ impl TranscriptRequest {
             language: settings.language.code().to_owned(),
             locale,
             // The model for punctuation knows only Vietnamese.
-            punctuation: settings.language == Language::Vi,
-            replacements: settings.replacements.clone(),
+            punctuation: settings.punctuation && settings.language == Language::Vi,
+            // The app keeps lines that are not filled in yet.
+            replacements: (settings.replacements.iter())
+                .filter(|r| !r.heard.trim().is_empty() && !r.written.trim().is_empty())
+                .cloned()
+                .collect(),
         }
     }
 }

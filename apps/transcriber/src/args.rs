@@ -39,6 +39,9 @@ pub(crate) enum Command {
     Session {
         /// The folder.
         folder: PathBuf,
+        /// Speech model, if it is not the one that the session asks for.
+        #[arg(long, value_enum)]
+        model: Option<Model>,
     },
     /// Download, check and remove speech models.
     #[command(subcommand)]

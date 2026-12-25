@@ -75,6 +75,10 @@ fn says_what_is_missing() {
     let folder = session.dir().to_str().unwrap();
     let (code, events) = run(data.path(), &["session", folder]);
     assert_eq!((code, reason(&events)), (Some(3), Some(Reason::ModelMissing)));
+    let message = |events: &[Event]| format!("{:?}", events.last());
+    assert!(message(&events).contains("compact"), "{events:?}");
+    let (_, events) = run(data.path(), &["session", folder, "--model", "accurate"]);
+    assert!(message(&events).contains("accurate"), "{events:?}");
 
     let lock = session.lock(Role::Transcriber).unwrap();
     let (code, events) = run(data.path(), &["session", folder]);

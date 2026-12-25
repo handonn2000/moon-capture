@@ -410,9 +410,12 @@ and is renamed only when the hash is right. Models are not part of the app bundl
 - **One panel, three places.** Panel with a left click, menu with a right click, and a
   settings window with the pages Recording, Sound, Transcript, Words and General. The first
   start explains the two permissions and downloads the model.
-- `core` holds the state machine (idle, choosing, starting, recording, paused,
-  stopping) and builds a plain description of the panel and the menu. The app only draws
-  that description and sends back what was clicked. This logic is tested on Linux.
+- `core::ui` is the app without macOS. It is told what happens as events (a click, news from
+  the recorder, a line from a transcriber), answers with effects (record, start a
+  transcriber, tell the user), and describes the icon, the panel, the menu and the windows
+  as plain values. The app only draws them, sends back what was clicked and carries out the
+  effects. So every way through the app is tested on Linux, with 21 typical moments in both
+  languages, and with the rule that no button may do nothing.
 - Settings are one JSON file. Unknown fields are kept out, missing ones get defaults,
   a broken file is set aside and replaced.
 
@@ -420,18 +423,20 @@ and is renamed only when the hash is right. Models are not part of the app bundl
 
 | Event | What happens |
 |---|---|
-| Permission missing | The app explains which switch to turn on and opens that page of System Settings |
+| Screen may not be recorded | The app explains which switch to turn on and opens that page of System Settings |
+| Microphone was refused | It gets no track. Its switch in the panel says why and leads to System Settings |
 | "Stop sharing" clicked in the menu bar of macOS | The recording ends normally and is saved |
 | Chosen window closed | The sound goes on, because meeting apps close and open windows while people talk. The user is told. The recording ends once the Mac has also been silent for five minutes |
 | macOS ends the stream, for example because a display is unplugged or the Mac wakes up | It is started again, every 2 s for up to a minute. In between, the movie shows the last frame and is silent. After a minute the recording ends and is saved. The user is told |
 | Second sound stream fails | The recording goes on without system sound while the stream is started again every 2 s. The user is told |
-| Microphone missing, unplugged or not usable | Silence until there is one that works, then that one |
+| Microphone missing, unplugged or not usable | Silence until there is one that works, then that one. The picture and the other side do not wait for it |
+| Microphone has sent nothing but zeros for 30 s | The user is told, and can choose another one with one click |
 | Nothing at all was captured | The empty files are deleted. The user is told |
 | Less than 2 GB free | Warning. At 500 MB the recording is stopped and saved |
 | Encoder fails | The recording is stopped. The file is playable up to the last fragment |
 | App crashes | The transcriber finishes the audio on disk. At the next start the app reports the recovered recording |
-| Transcriber crashes | Started again, up to five times, and goes on after the last segment |
-| Model missing | The recording and its audio are kept. The transcript is written once the model is there |
+| Transcriber crashes | Started again, up to five times, and goes on after the last segment. From the third time on without the graphics processor. Then the user decides: again, or no transcript |
+| Model missing | The recording and its audio are kept. The transcript is written once the model is there, or another one is chosen |
 | Mac sleeps after the meeting | The transcriber goes on when it wakes up |
 
 ### 5.12 Security and privacy
@@ -453,11 +458,11 @@ kept up to date here.
 
 | Phase | Content | State |
 |---|---|---|
-| 0 | Plan, repository, continuous integration | in progress |
+| 0 | Plan, repository, continuous integration | done |
 | 1 | Core library | done |
 | 2 | Transcriber | done |
-| 3 | Capture | in progress: written, first runs on a Mac |
-| 4 | Menu-bar app | not started |
+| 3 | Capture | done, except for a long recording |
+| 4 | Menu-bar app | in progress: what it shows and does is decided and tested |
 | 5 | Packaging and release | not started |
 | 6 | Real meetings, tuning | not started |
 
@@ -465,7 +470,7 @@ kept up to date here.
 
 - [x] This plan, decision records, licence and third-party notices
 - [x] Cargo workspace with shared lints, pinned toolchain
-- [ ] CI: format, lints, tests, licence check, on Linux and macOS
+- [x] CI: format, lints, tests, licence check, on Linux and macOS
 
 *Done when* a push runs all checks and they pass.
 
@@ -508,14 +513,24 @@ Measured with the "Compact" model on Linux, 4 processor threads:
 - [x] Movie writer with fragments
 - [x] Recorder thread, microphone follow, disk space watch
 - [x] Test program that records without the app (`--example record`)
-- [ ] Tests that record the screen of a real Mac pass
+- [x] Tests that record the screen of a real Mac pass
 
 *Done when* a Mac records ten minutes with pause and resume, the file has the tracks
 from 5.4 with equal length, and a killed recording plays.
 
+Measured on the machines of GitHub, macOS 15 and 26, with recordings of 5 to 12 seconds:
+
+| Check | Result |
+|---|---|
+| Display at 30 pictures per second with a pause | No picture missing, all tracks equally long, colours right |
+| One window at 60 pictures per second, with all sound of the Mac | 308 pictures in 5.13 s |
+| A tone that another program plays at a level of 0.25 | 0.25 on the track of the Mac and in the mix, silence on the microphone |
+| Killed after 12.1 s | The movie has 11.1 s and plays |
+| Bytes that could not be read, dropped sound | None |
+
 ### Phase 4: menu-bar app
 
-- [ ] State machine, panel and menu model in `core`, English and Vietnamese
+- [x] State machine, panel, menu and windows as descriptions in `core`, English and Vietnamese
 - [ ] Status item, panel, menu, picker
 - [ ] Settings window, first start
 - [ ] Starting, watching and restarting the transcriber

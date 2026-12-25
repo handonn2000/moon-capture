@@ -153,6 +153,19 @@ impl Language {
     }
 }
 
+/// Colours of the app.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    /// Like the rest of the system.
+    #[default]
+    Automatic,
+    /// Always light.
+    Light,
+    /// Always dark.
+    Dark,
+}
+
 /// Everything that the user can change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -180,10 +193,18 @@ pub struct Settings {
     pub model: Model,
     /// Main language of the meetings.
     pub language: Language,
+    /// Whether to add missing punctuation to Vietnamese.
+    pub punctuation: bool,
     /// Words to write in another way.
     pub replacements: Vec<Replacement>,
     /// Language of the interface. Without one, the language of the system.
     pub locale: Option<Locale>,
+    /// Colours of the app.
+    pub appearance: Appearance,
+    /// Whether the user has seen the window of the first start.
+    pub welcomed: bool,
+    /// Whether macOS has shown its question about the screen. It does so only once.
+    pub asked_for_screen: bool,
 }
 
 impl Default for Settings {
@@ -201,8 +222,12 @@ impl Default for Settings {
             transcript: true,
             model: Model::default(),
             language: Language::default(),
+            punctuation: true,
             replacements: Vec::new(),
             locale: None,
+            appearance: Appearance::default(),
+            welcomed: false,
+            asked_for_screen: false,
         }
     }
 }

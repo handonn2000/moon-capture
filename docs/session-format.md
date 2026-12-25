@@ -86,9 +86,10 @@ The recorder deletes the folder when it has seen this file. Without speech, `fil
 
 ## Events of the transcriber
 
-The app starts `mooncapture-transcriber --json session <folder>` and reads one JSON object per
-line from its standard output (`crates/core/src/event.rs`). These lines are for display only.
-What counts is in the folder.
+The app starts `mooncapture-transcriber --json session <folder> --model <model>` and reads one
+JSON object per line from its standard output (`crates/core/src/event.rs`). These lines are for
+display only. What counts is in the folder. The model is the one in `session.json`, unless the
+user has chosen another one while the transcript waited for it.
 
 ```json
 {"event":"progress","done_ms":1204000,"total_ms":1210000}

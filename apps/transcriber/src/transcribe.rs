@@ -20,12 +20,17 @@ use crate::{args::FileArguments, failure::Failure, output::Output};
 /// Writes the transcript of a session, unless that is already done.
 pub(crate) fn session(
     folder: &Path,
+    model: Option<Model>,
     models: &Models,
     processor: Processor,
     output: &mut Output,
 ) -> Result<Outcome, Failure> {
     let session = Session::at(folder);
-    let request = session.manifest()?.transcript;
+    let mut request = session.manifest()?.transcript;
+    if let Some(model) = model {
+        // The part that is done already stays as it is.
+        request.model = model.id().to_owned();
+    }
     let _lock = session.lock(Role::Transcriber)?;
     if let Some(outcome) = session.outcome() {
         return Ok(outcome);

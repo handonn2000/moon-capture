@@ -3,9 +3,6 @@
 /// Below this, the user is warned.
 const LOW: u64 = 2_000_000_000;
 
-/// Below this, the recording is stopped while the file can still be closed.
-const FULL: u64 = 500_000_000;
-
 /// How much room is left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DiskSpace {
@@ -18,12 +15,15 @@ pub enum DiskSpace {
 }
 
 impl DiskSpace {
+    /// Bytes below which a recording is stopped while the file can still be closed.
+    pub const FULL: u64 = 500_000_000;
+
     /// Judges a number of free bytes.
     #[must_use]
     pub fn of(free: u64) -> Self {
         match free {
-            ..FULL => Self::Full,
-            FULL..LOW => Self::Low,
+            ..Self::FULL => Self::Full,
+            Self::FULL..LOW => Self::Low,
             _ => Self::Fine,
         }
     }

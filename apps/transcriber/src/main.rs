@@ -47,8 +47,9 @@ fn run(arguments: Arguments, output: &mut Output) -> Result<(), Failure> {
             let outcome = transcribe::file(&file, &data_dir, &models, processor, output)?;
             output.send(&Event::Finished(outcome));
         }
-        Command::Session { folder } => {
-            let outcome = transcribe::session(&folder, &models, processor, output)?;
+        Command::Session { folder, model } => {
+            let model = model.map(Model::from);
+            let outcome = transcribe::session(&folder, model, &models, processor, output)?;
             output.send(&Event::Finished(outcome));
         }
         Command::Models(ModelsCommand::List) => {

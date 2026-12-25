@@ -17,6 +17,14 @@ pub fn data_dir() -> Option<PathBuf> {
     Some(data.join("mooncapture"))
 }
 
+/// The folder for recordings, if the user has not chosen one. `None` if the user has no home
+/// folder.
+#[must_use]
+pub fn movies_dir() -> Option<PathBuf> {
+    let folder = if cfg!(target_os = "macos") { "Movies" } else { "Videos" };
+    Some(env::home_dir()?.join(folder).join("MoonCapture"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
