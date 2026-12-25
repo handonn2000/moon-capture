@@ -1,0 +1,30 @@
+name: Experiment with the icon
+on:
+  push:
+    branches: [experiment-icon]
+permissions:
+  contents: read
+jobs:
+  icon:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-latest, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: ls -d /Applications/Xcode*; xcodebuild -version
+      - run: cargo xtask icon
+      - run: ls -l apps/mooncapture/icon
+      - name: Write a picture of the flat icon into the log
+        run: |
+          sips -s format png apps/mooncapture/icon/AppIcon.icns --out "$RUNNER_TEMP/icon.png"
+          .github/print-pictures.sh "$RUNNER_TEMP/icon.png"
+      - name: Write AppIcon.icns into the log
+        run: echo "file AppIcon.icns $(base64 < apps/mooncapture/icon/AppIcon.icns | tr -d '\n')"
+      - name: Write Assets.car into the log
+        run: echo "file Assets.car $(xz -9 < apps/mooncapture/icon/Assets.car | base64 | tr -d '\n')"
