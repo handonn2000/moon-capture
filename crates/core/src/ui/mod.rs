@@ -18,6 +18,7 @@ pub mod tour;
 mod view;
 
 use std::{
+    mem,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -243,6 +244,8 @@ struct Live {
     bytes_per_second: u64,
     progress: Progress,
     muted: bool,
+    /// Whether it is muted because the user has chosen no microphone.
+    switched_off: bool,
     /// Whether the microphone has ever sent anything, and since when we wait for it.
     works: bool,
     quiet_since: RecordingTime,
@@ -598,6 +601,7 @@ impl App {
             bytes_per_second: 0,
             progress: Progress::default(),
             muted: false,
+            switched_off: false,
             works: false,
             quiet_since: RecordingTime::ZERO,
             interrupted: false,
@@ -626,6 +630,7 @@ impl App {
             }
             Action::Mute(muted) => {
                 live.muted = muted;
+                live.switched_off = false;
                 vec![Effect::Mute(muted)]
             }
             _ => {
@@ -678,15 +683,23 @@ impl App {
     }
 
     /// The microphone of a recording that runs. Its track is there until the end, so without a
-    /// microphone it is silent.
-    fn change_live_microphone(&mut self, microphone: Microphone) -> Option<Effect> {
-        let Phase::Recording(live) = &mut self.phase else { return None };
-        live.progress.microphone?;
-        if microphone == Microphone::Off {
-            live.muted = true;
-            return Some(Effect::Mute(true));
+    /// microphone it is silent. Whoever has muted it stays muted with another one.
+    fn change_live_microphone(&mut self, microphone: Microphone) -> Vec<Effect> {
+        let Phase::Recording(live) = &mut self.phase else { return Vec::new() };
+        if live.progress.microphone.is_none() {
+            return Vec::new();
         }
-        Some(Effect::UseMicrophone(microphone))
+        if microphone == Microphone::Off {
+            live.switched_off |= !live.muted;
+            live.muted = true;
+            return vec![Effect::Mute(true)];
+        }
+        let mut effects = vec![Effect::UseMicrophone(microphone)];
+        if mem::take(&mut live.switched_off) {
+            live.muted = false;
+            effects.push(Effect::Mute(false));
+        }
+        effects
     }
 
     /// Ends the program, but not before a recording is saved.
@@ -778,7 +791,7 @@ impl App {
     }
 
     fn recorder_finished(&mut self, ending: Ending) -> Vec<Effect> {
-        let phase = std::mem::replace(&mut self.phase, Phase::Idle);
+        let phase = mem::replace(&mut self.phase, Phase::Idle);
         let (Phase::Starting(live) | Phase::Recording(live) | Phase::Stopping(live)) = phase else {
             return Vec::new();
         };

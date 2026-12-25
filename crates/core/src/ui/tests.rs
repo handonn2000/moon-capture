@@ -527,6 +527,17 @@ fn the_microphone_can_change_while_recording() {
     assert_eq!(effects, [Effect::SaveSettings, Effect::Mute(true)], "off means off, at once");
     assert_eq!(d.click(Action::Mute(false)), [Effect::Mute(false)]);
 
+    let on = [Effect::SaveSettings, Effect::UseMicrophone(headset.clone()), Effect::Mute(false)];
+    d.click(set(Microphone::Off));
+    assert_eq!(d.click(set(headset.clone())), on, "whoever chooses a microphone wants to be heard");
+    d.click(Action::Mute(true));
+    for off in [false, true] {
+        if off {
+            d.click(set(Microphone::Off));
+        }
+        assert_eq!(d.click(set(headset.clone())), on[..2], "but not whoever has muted it");
+    }
+
     // Without a track for it, a microphone would be open for nothing.
     d.progress(MINUTE, |p| p.microphone = None);
     assert_eq!(d.click(set(headset)), [Effect::SaveSettings]);
