@@ -3,6 +3,7 @@
 //! Everything that can be decided without calling macOS or a speech model is decided here,
 //! because this crate can be tested on any machine. See `docs/plan.md`, section 4.
 
+pub mod audio;
 pub mod frame_grid;
 pub mod time;
 pub mod timeline;
