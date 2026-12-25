@@ -5,6 +5,7 @@
 //!
 //! - [`permission`] asks macOS what we may record.
 //! - [`picker`] and [`content`] say what to record, [`device`] with which microphone.
+//! - [`meter`] shows that a microphone works.
 //! - [`recorder`] records.
 //!
 //! The crate is empty on other systems.
@@ -14,6 +15,7 @@
 pub mod content;
 pub mod device;
 mod error;
+pub mod meter;
 mod movie;
 pub mod permission;
 pub mod picker;

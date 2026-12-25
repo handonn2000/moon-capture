@@ -5,13 +5,15 @@
 
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     locale::Locale,
     settings::{Appearance, Codec, Language, Microphone, Model, Quality, SystemSound, VideoSize},
 };
 
 /// Something that the user can do.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Action {
     /// Choose what to record in the picker of macOS, and record it.
     Choose,
@@ -78,8 +80,23 @@ pub enum Action {
     Quit,
 }
 
+impl Action {
+    /// This action as text. A notification keeps it while the app is not running.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        // Only a path that is not text cannot be written. Then a click does nothing.
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// Reads what [`Self::to_text`] has written, perhaps in another version of the app.
+    #[must_use]
+    pub fn from_text(text: &str) -> Option<Self> {
+        serde_json::from_str(text).ok()
+    }
+}
+
 /// Messages that stay in the panel until the user has seen them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum News {
     /// A transcript is finished.
     Transcript,
@@ -88,7 +105,7 @@ pub enum News {
 }
 
 /// A change of one setting.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[allow(missing_docs, reason = "named after the fields of `Settings`")]
 pub enum Change {
     Folder(PathBuf),
@@ -112,7 +129,7 @@ pub enum Change {
 }
 
 /// The pages of the settings window.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[allow(missing_docs, reason = "named after their titles")]
 pub enum Page {
     #[default]
@@ -392,12 +409,21 @@ pub enum Control {
         /// Number of the line.
         index: usize,
         /// What the model writes.
-        heard: String,
+        heard: Field,
         /// What the user wants to read.
-        written: String,
+        written: Field,
         /// Deletes the line.
         remove: Button,
     },
+}
+
+/// A place in which the user writes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    /// What belongs here.
+    pub name: String,
+    /// What is there.
+    pub text: String,
 }
 
 /// A message in the notification centre.

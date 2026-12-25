@@ -510,6 +510,9 @@ fn words_are_edited_in_place() {
     assert_eq!(words.len(), 1);
 }
 
+/// The first thing that an app does about notices: those of a run that crashed are wrong now.
+const FORGET: Effect = Effect::ForgetNotices(&["disk", "window"]);
+
 #[test]
 fn the_first_start_ends_with_one_click() {
     let root = tempfile::tempdir().unwrap();
@@ -522,13 +525,28 @@ fn the_first_start_ends_with_one_click() {
         system,
         &now(),
     );
-    assert_eq!(effects, [Effect::ListModels, Effect::ShowWelcome]);
+    assert_eq!(effects, [Effect::ListModels, FORGET, Effect::ShowWelcome]);
     assert_eq!(app.status().sign, Sign::Crescent, "the window says what is needed");
     let begin = app.welcome().begin.action;
     let effects = app.handle(Event::Clicked(begin), &now());
     assert_eq!(effects, [Effect::SaveSettings, Effect::CloseWelcome, Effect::AskNotices]);
     assert!(app.settings().welcomed);
     assert_eq!(app.status().sign, Sign::Attention);
+}
+
+/// A notification can be clicked after the app has started again, so it only has text.
+#[test]
+fn actions_survive_as_text() {
+    let paths = [Action::Open("/a/Họp.md".into()), Action::Retry("/s".into())];
+    for action in paths.into_iter().chain([
+        Action::Stop,
+        Action::ShowPanel,
+        Action::Set(Change::Microphone(Microphone::Default)),
+        Action::ShowSettings(Page::Words),
+    ]) {
+        assert_eq!(Action::from_text(&action.to_text()), Some(action));
+    }
+    assert_eq!(Action::from_text("something else"), None);
 }
 
 /// Everything that is on the screen at a moment: words, and what can be clicked.

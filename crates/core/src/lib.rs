@@ -10,6 +10,7 @@ pub mod event;
 pub mod files;
 pub mod format;
 pub mod frame_grid;
+pub mod helper;
 pub mod journal;
 pub mod locale;
 pub mod naming;

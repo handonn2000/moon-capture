@@ -51,6 +51,7 @@ const QUIET: i64 = 30_000_000_000;
 /// Notices that only matter while something is recorded.
 const DISK: &str = "disk";
 const WINDOW: &str = "window";
+const WHILE_RECORDING: &[&str] = &[DISK, WINDOW];
 
 /// The page of the project.
 const WEBSITE: &str = "https://github.com/handonn2000/moon-capture";
@@ -349,7 +350,8 @@ impl App {
             quitting: false,
         };
         app.history.look();
-        let mut effects = vec![Effect::ListModels];
+        // After a crash, their buttons are still there. They would stop the next recording.
+        let mut effects = vec![Effect::ListModels, Effect::ForgetNotices(WHILE_RECORDING)];
         if !app.settings.welcomed {
             effects.push(Effect::ShowWelcome);
         }
@@ -778,7 +780,7 @@ impl App {
         let Ending { reason, movie, session, length } = ending;
         let length_ms = u64::try_from(length.0 / 1_000_000).unwrap_or(0);
         // Their buttons would stop the next recording.
-        let mut effects = vec![Effect::ForgetNotices(&[DISK, WINDOW])];
+        let mut effects = vec![Effect::ForgetNotices(WHILE_RECORDING)];
 
         match (&live.session, &session) {
             (Some(started), None) => {

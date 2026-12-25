@@ -1,7 +1,8 @@
 //! The settings window and the window of the first start.
 
 use super::{
-    Action, App, Change, Choice, Control, Group, Page, Row, Sign, Welcome, button, models::Work,
+    Action, App, Change, Choice, Control, Field, Group, Page, Row, Sign, Welcome, button,
+    models::Work,
 };
 use crate::{
     locale::Locale,
@@ -211,7 +212,9 @@ impl App {
         let text = self.text();
         let words = self.settings.replacements.iter().enumerate().map(|(index, word)| {
             let remove = button(text.remove(), Action::RemoveWord(index));
-            let (heard, written) = (word.heard.clone(), word.written.clone());
+            let field = |name: &str, text: &str| Field { name: name.into(), text: text.into() };
+            let heard = field(text.heard_as(), &word.heard);
+            let written = field(text.written_as(), &word.written);
             row("", None, Control::Word { index, heard, written, remove })
         });
         let add = Control::Button(button(text.add_word(), Action::AddWord));

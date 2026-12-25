@@ -36,6 +36,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo clippy -p mooncapture --features tour --locked -- -D warnings
+        if: runner.os == 'macOS'
       - run: cargo test --locked
       # The Macs of GitHub have a screen and allow programs to record it.
       - name: Record the screen

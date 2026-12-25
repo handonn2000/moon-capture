@@ -1,6 +1,6 @@
 //! What is recorded.
 
-use std::{sync::mpsc, time::Duration};
+use std::{process, sync::mpsc, time::Duration};
 
 use block2::RcBlock;
 use mooncapture_core::{
@@ -58,6 +58,33 @@ impl Content {
     /// Fails if the user has not allowed recording, or if there is no display.
     pub fn main_display() -> Result<Self, CaptureError> {
         Ok(Self::new(&main_display_filter(&Shareable::ask()?)?))
+    }
+
+    /// A display with everything on it except for our own windows. Asks macOS and waits for the
+    /// answer.
+    ///
+    /// This is the display with the menu bar if `id` is missing, or not connected any more.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the user has not allowed recording, or if there is no display.
+    pub fn display(id: Option<CGDirectDisplayID>) -> Result<Self, CaptureError> {
+        let content = Shareable::ask()?;
+        let display = content.display(id)?;
+        let process = i32::try_from(process::id()).unwrap_or(-1);
+        // SAFETY: only reads from the list, and makes a filter for a display that is in it.
+        let filter = unsafe {
+            let apps = content.0.applications();
+            let ours: Vec<_> = apps.iter().filter(|app| app.processID() == process).collect();
+            SCContentFilter::initWithDisplay_excludingApplications_exceptingWindows(
+                SCContentFilter::alloc(),
+                &display,
+                &NSArray::from_retained_slice(&ours),
+                &NSArray::new(),
+            )
+        };
+        // The filter lists the apps that it leaves out as well.
+        Ok(Self { kind: Kind::Display, app: None, ..Self::new(&filter) })
     }
 
     /// The windows that are on the screen, the one in front first.
@@ -176,22 +203,41 @@ impl Shareable {
         unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&handler) };
         receiver.recv_timeout(PATIENCE).unwrap_or(Err(CaptureError::NoAnswer(DOING)))
     }
+
+    /// The display with this number, otherwise the one with the menu bar.
+    fn display(&self, id: Option<CGDirectDisplayID>) -> Result<Retained<SCDisplay>, CaptureError> {
+        // SAFETY: only reads.
+        let displays = unsafe { self.0.displays() };
+        let find = |id| {
+            // SAFETY: only reads.
+            displays.iter().find(|display| unsafe { display.displayID() } == id)
+        };
+        id.and_then(find)
+            .or_else(|| find(CGMainDisplayID()))
+            .or_else(|| displays.firstObject())
+            .ok_or(CaptureError::NoDisplay)
+    }
 }
 
 fn main_display_filter(content: &Shareable) -> Result<Retained<SCContentFilter>, CaptureError> {
-    // SAFETY: only reads from the list, and makes a filter for a display that is in it.
-    unsafe {
-        let displays = content.0.displays();
-        let main = displays
-            .iter()
-            .find(|display: &Retained<SCDisplay>| display.displayID() == CGMainDisplayID());
-        let display = main.or_else(|| displays.firstObject()).ok_or(CaptureError::NoDisplay)?;
-        Ok(SCContentFilter::initWithDisplay_excludingWindows(
+    let display = content.display(None)?;
+    // SAFETY: the display comes from macOS.
+    Ok(unsafe {
+        SCContentFilter::initWithDisplay_excludingWindows(
             SCContentFilter::alloc(),
             &display,
             &NSArray::new(),
-        ))
-    }
+        )
+    })
+}
+
+/// Pixels of the display with the menu bar.
+#[must_use]
+pub fn main_display_size() -> Option<PixelSize> {
+    let mode = CGDisplayCopyDisplayMode(CGMainDisplayID())?;
+    let (width, height) =
+        (CGDisplayMode::pixel_width(Some(&mode)), CGDisplayMode::pixel_height(Some(&mode)));
+    Some(PixelSize { width: u32::try_from(width).ok()?, height: u32::try_from(height).ok()? })
 }
 
 fn window_filter(window: &SCWindow) -> Retained<SCContentFilter> {

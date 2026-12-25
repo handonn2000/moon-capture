@@ -1,0 +1,48 @@
+[package]
+name = "mooncapture"
+description = "Records the screen from the menu bar and writes a transcript. macOS only."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Shows the app at typical moments and takes pictures of it: `mooncapture --tour FOLDER`.
+tour = ["mooncapture-core/tour"]
+
+# On other systems this program only says that it needs a Mac, so that the whole workspace can be
+# built there.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+dispatch2.workspace = true
+jiff.workspace = true
+mooncapture-capture.workspace = true
+mooncapture-core.workspace = true
+objc2.workspace = true
+objc2-app-kit.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
+objc2-service-management.workspace = true
+objc2-user-notifications.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+# The rules of the workspace, but with unsafe code. Calls into Apple's frameworks need it.
+[lints.rust]
+missing_docs = "warn"
+unreachable_pub = "warn"
+unsafe_op_in_unsafe_fn = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+cloned_instead_of_copied = "warn"
+dbg_macro = "warn"
+explicit_iter_loop = "warn"
+manual_let_else = "warn"
+semicolon_if_nothing_returned = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
+uninlined_format_args = "warn"
+unwrap_used = "warn"
