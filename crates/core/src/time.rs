@@ -22,6 +22,12 @@ impl CaptureTime {
     pub fn minus(self, by: Duration) -> Self {
         Self(self.0.saturating_sub(nanos(by)))
     }
+
+    /// This moment, moved forward.
+    #[must_use]
+    pub fn plus(self, by: Duration) -> Self {
+        Self(self.0.saturating_add(nanos(by)))
+    }
 }
 
 /// A position in the recording, in nanoseconds. Zero is the first sample, pauses do not count.

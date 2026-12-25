@@ -606,9 +606,13 @@ impl App {
         vec![Effect::Record(Box::new(Order { movie, session, settings }))]
     }
 
-    /// Commands for a recording that runs.
+    /// Commands for a recording that runs. One that is about to start can only be cancelled.
     fn steer(&mut self, action: Action) -> Vec<Effect> {
-        let Phase::Recording(live) = &mut self.phase else { return Vec::new() };
+        let live = match &mut self.phase {
+            Phase::Recording(live) => live,
+            Phase::Starting(live) if action == Action::Stop => live,
+            _ => return Vec::new(),
+        };
         match action {
             Action::Pause => {
                 live.progress.paused = true;
@@ -687,9 +691,8 @@ impl App {
     fn quit(&mut self) -> Vec<Effect> {
         self.quitting = true;
         match &self.phase {
-            Phase::Recording(_) => self.steer(Action::Stop),
-            // Stopped as soon as it runs.
-            Phase::Starting(_) | Phase::Stopping(_) => Vec::new(),
+            Phase::Starting(_) | Phase::Recording(_) => self.steer(Action::Stop),
+            Phase::Stopping(_) => Vec::new(),
             Phase::Idle | Phase::Choosing => self.leave(),
         }
     }
@@ -705,22 +708,22 @@ impl App {
         let text = self.text();
         match event {
             RecorderEvent::Started { session, bytes_per_second } => {
-                let Phase::Starting(live) = &self.phase else { return Vec::new() };
-                let mut live = live.clone();
+                // The user may have cancelled it a moment too late. Then it is saved like any other.
+                let (Phase::Starting(live) | Phase::Stopping(live)) = &mut self.phase else {
+                    return Vec::new();
+                };
                 live.session.clone_from(&session);
                 live.bytes_per_second = bytes_per_second;
-                let model = self.settings.model;
                 if let Some(session) = session {
-                    let mut job = Job::new(session, live.title.clone(), live.movie.clone(), model);
+                    let (title, movie) = (live.title.clone(), live.movie.clone());
+                    let mut job = Job::new(session, title, movie, self.settings.model);
                     job.live = true;
                     self.jobs.add(job);
                 }
-                self.phase = Phase::Recording(live);
-                let mut effects = self.start_job();
-                if self.quitting {
-                    effects.extend(self.steer(Action::Stop));
+                if let Phase::Starting(live) = &self.phase {
+                    self.phase = Phase::Recording(live.clone());
                 }
-                effects
+                self.start_job()
             }
             RecorderEvent::Progress(progress) => {
                 let Phase::Recording(live) = &mut self.phase else { return Vec::new() };

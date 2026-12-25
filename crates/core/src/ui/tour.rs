@@ -193,6 +193,8 @@ pub fn moments(places: &Places, locale: Locale, now: &ZonedDateTime) -> Vec<(&'s
     d.click(Action::Choose);
     d.send(Event::Chosen(Some("Zoom".into())));
     keep("starting", &d);
+    d.send(Event::Recorder(RecorderEvent::Interrupted(true)));
+    keep("starting-slowly", &d);
 
     let mut recording = ready.clone();
     let (session, _) = recording.start("Zoom");

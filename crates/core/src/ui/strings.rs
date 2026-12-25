@@ -76,6 +76,8 @@ texts! {
     no_microphone: "No microphone is connected.", "Không có micro nào đang kết nối.";
     microphone_denied: "The microphone is not allowed, so your voice is not recorded.",
         "Chưa có quyền dùng micro nên không ghi được tiếng của bạn.";
+    slow_start: "macOS has not answered yet. If it asks for a permission, please allow it.",
+        "macOS chưa trả lời. Nếu có câu hỏi xin quyền, bạn hãy cho phép.";
     interrupted: "macOS has interrupted the recording. MoonCapture is starting it again.",
         "macOS vừa ngắt việc ghi. App đang tự nối lại.";
     no_system_sound: "The sound of the Mac cannot be recorded right now. MoonCapture keeps trying.",
