@@ -17,10 +17,9 @@ use objc2_foundation::{NSSize, NSString};
 
 use super::{
     controls::{
-        Drawn, List, PopUp, Style, column, hide_first_line, icon_button, label, line, may_shrink,
-        paragraph, picture, progress_bar, put_into, separated, set_button, set_icon_button,
-        set_insets, set_size, set_switch, set_text, spacer, stays_small, takes_the_rest,
-        text_button,
+        Drawn, List, PopUp, QuietChoice, Style, column, hide_first_line, icon_button, label, line,
+        may_shrink, paragraph, picture, progress_bar, put_into, separated, set_button,
+        set_icon_button, set_size, set_switch, set_text, stays_small, takes_the_rest, text_button,
     },
     draw::{Bar, Plate, Weight, moon, sign, symbol},
     program,
@@ -344,20 +343,19 @@ fn sources(mtm: MainThreadMarker) -> Drawn<Block> {
 
 fn source(mtm: MainThreadMarker) -> Drawn<SourceRow> {
     let name = label("", Style::Body, mtm);
-    let menu = PopUp::quiet(mtm);
-    let texts = column(1.0, None, &[&name, &menu.button], mtm);
+    let choice = QuietChoice::new(mtm);
+    let texts = column(1.0, None, &[&name, &choice.button], mtm);
     takes_the_rest(&texts);
     may_shrink(&texts);
     let switch = NSSwitch::new(mtm);
     switch.setControlSize(NSControlSize::Small);
     stays_small(&switch);
     let content = line(8.0, &[&texts, &switch], mtm);
-    set_insets(&content, 7.0, PADDING);
-    let view = separated(&content, INNER, PADDING, mtm);
+    let view = separated(&content, INNER, 8.0, PADDING, mtm);
     Drawn::new(&view, move |row: &SourceRow| {
         set_text(&name, &row.name);
-        menu.set(&row.choices);
-        menu.button.setEnabled(row.on);
+        choice.set(&row.name, &row.choices);
+        choice.button.setEnabled(row.on);
         switch.setAccessibilityLabel(Some(&NSString::from_str(&row.name)));
         set_switch(&switch, row.on, &row.switch);
         true
@@ -390,7 +388,8 @@ fn recording(mtm: MainThreadMarker) -> Drawn<RecentItem> {
     let title = label("", Style::Body, mtm);
     let note = label("", Style::Note, mtm);
     let texts = column(0.0, None, &[&title, &note], mtm);
-    let content = line(10.0, &[&thumbnail, &texts, &spacer(mtm)], mtm);
+    takes_the_rest(&texts);
+    let content = line(10.0, &[&thumbnail, &texts], mtm);
     // The whole line is a button that does not draw itself.
     let button = NSButton::new(mtm);
     button.setTransparent(true);

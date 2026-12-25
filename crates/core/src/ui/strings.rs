@@ -404,10 +404,9 @@ impl Text {
     /// A folder or file that cannot be written.
     #[must_use]
     pub fn file_error(self, error: &str) -> String {
-        format!(
-            "{} {error}",
-            self.0.pick("The recording cannot be written:", "Không ghi được file:")
-        )
+        let words = self.0.pick("The recording cannot be written:", "Không ghi được file:");
+        // The words of macOS come with and without a full stop.
+        format!("{words} {}.", error.trim_end_matches('.'))
     }
 
     /// The version of the app.

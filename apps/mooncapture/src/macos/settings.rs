@@ -23,7 +23,7 @@ use objc2_foundation::{
 };
 
 use super::{
-    controls::{List, Style, label, line, picture, put_into, set_insets},
+    controls::{List, Style, label, line, picture, put_into, spacer},
     draw::badge,
     program, rows,
 };
@@ -302,8 +302,6 @@ impl Sidebar {
         let image = picture(20.0, mtm);
         image.setImage(Some(&badge(name, color, 20.0)));
         let words = label(title, Style::Body, mtm);
-        let content = line(7.0, &[&image, &words, &super::controls::spacer(mtm)], mtm);
-        set_insets(&content, 0.0, 2.0);
-        Some(Retained::into_super(content))
+        Some(Retained::into_super(line(7.0, &[&image, &words, &spacer(mtm)], mtm)))
     }
 }

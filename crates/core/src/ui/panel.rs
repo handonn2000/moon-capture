@@ -30,7 +30,8 @@ impl App {
             Status { sign, text: words, label }
         };
         match &self.phase {
-            Phase::Recording(live) | Phase::Stopping(live) | Phase::Starting(live) => {
+            Phase::Stopping(live) => status(Sign::Crescent, Some(time(live)), text.saving()),
+            Phase::Recording(live) | Phase::Starting(live) => {
                 let paused = live.progress.paused;
                 let state = if paused { text.paused().into() } else { text.recording(&live.title) };
                 let sign = match () {
@@ -61,7 +62,7 @@ impl App {
         let text = self.text();
         let (sign, title) = match &self.phase {
             Phase::Starting(_) => (Sign::Recording, text.starting().to_owned()),
-            Phase::Stopping(_) => (Sign::Paused, text.saving().to_owned()),
+            Phase::Stopping(_) => (Sign::Crescent, text.saving().to_owned()),
             Phase::Recording(live) if live.progress.paused => {
                 (Sign::Paused, text.paused().to_owned())
             }

@@ -60,6 +60,8 @@ fn tour(folder: &Path, mtm: MainThreadMarker) -> bool {
     let places = Places { sessions: "/nowhere".into(), movies };
     let now = ZonedDateTime::now();
     let mut complete = true;
+    // The menu bar needs a moment to make room for a new icon.
+    rest(&app, 1.5);
 
     // SAFETY: constants of AppKit.
     let looks = unsafe { [("light", NSAppearanceNameAqua), ("dark", NSAppearanceNameDarkAqua)] };
@@ -78,7 +80,7 @@ fn tour(folder: &Path, mtm: MainThreadMarker) -> bool {
                 }
                 icon.update(&moment);
                 match name {
-                    "first-start" => {
+                    "first-start" | "first-start-download" => {
                         welcome.update(&moment);
                         welcome.window.center();
                         welcome.window.makeKeyAndOrderFront(None);

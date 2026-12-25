@@ -417,13 +417,13 @@ and is renamed only when the hash is right. Models are not part of the app bundl
   the recorder, a line from a transcriber), answers with effects (record, start a
   transcriber, tell the user), and describes the icon, the panel, the menu and the windows
   as plain values. The app only draws them, sends back what was clicked and carries out the
-  effects. So every way through the app is tested on Linux, with 21 typical moments in both
+  effects. So every way through the app is tested on Linux, with more than 20 typical moments in both
   languages, and with the rule that no button may do nothing.
 - Transcribers and downloads are processes in a group of their own. They go on when the app is
   closed, and the app finds their result at its next start.
 - With the environment variable `MOONCAPTURE_HOME` everything that the app writes goes into
   one folder: settings, models, recordings and logs. For tests next to an app that is in use.
-- `mooncapture --tour FOLDER`, only in builds with the feature `tour`, shows the 21 moments one
+- `mooncapture --tour FOLDER`, only in builds with the feature `tour`, shows these moments one
   after the other and takes a picture of each. GitHub's Macs do that after every change of the
   app and write the pictures into the log of the workflow `Tour`.
 - Settings are one JSON file. Unknown fields are kept out, missing ones get defaults,

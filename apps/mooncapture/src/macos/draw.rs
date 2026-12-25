@@ -183,6 +183,11 @@ pub(super) enum Weight {
 
 /// A symbol of macOS. All names that we use exist since macOS 15 or longer.
 pub(super) fn symbol(name: &str, size: f64, weight: Weight) -> Retained<NSImage> {
+    symbol_with(name, size, &shape(size, weight))
+}
+
+/// The size and the lines of a symbol.
+fn shape(size: f64, weight: Weight) -> Retained<NSImageSymbolConfiguration> {
     // SAFETY: constants of AppKit.
     let weight: NSFontWeight = unsafe {
         match weight {
@@ -190,19 +195,22 @@ pub(super) fn symbol(name: &str, size: f64, weight: Weight) -> Retained<NSImage>
             Weight::Semibold => NSFontWeightSemibold,
         }
     };
-    let shape = NSImageSymbolConfiguration::configurationWithPointSize_weight(size, weight);
+    NSImageSymbolConfiguration::configurationWithPointSize_weight(size, weight)
+}
+
+fn symbol_with(name: &str, size: f64, look: &NSImageSymbolConfiguration) -> Retained<NSImage> {
     let name = NSString::from_str(name);
     NSImage::imageWithSystemSymbolName_accessibilityDescription(&name, None)
-        .and_then(|image| image.imageWithSymbolConfiguration(&shape))
+        .and_then(|image| image.imageWithSymbolConfiguration(look))
         .unwrap_or_else(|| NSImage::initWithSize(NSImage::alloc(), NSSize::new(size, size)))
 }
 
 /// A symbol in fixed colours.
 fn colored(name: &str, size: f64, colors: &[Retained<NSColor>]) -> Retained<NSImage> {
-    let image = symbol(name, size, Weight::Medium);
     let colors = NSArray::from_retained_slice(colors);
     let palette = NSImageSymbolConfiguration::configurationWithPaletteColors(&colors);
-    image.imageWithSymbolConfiguration(&palette).unwrap_or(image)
+    let look = shape(size, Weight::Medium).configurationByApplyingConfiguration(&palette);
+    symbol_with(name, size, &look)
 }
 
 /// A white symbol on a coloured square with round corners, as in System Settings.

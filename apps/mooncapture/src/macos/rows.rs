@@ -18,9 +18,9 @@ use objc2_foundation::{NSInteger, NSString};
 use super::{
     controls::{
         Drawn, List, PopUp, Style, column, hide_first_line, icon_button, label, line, may_shrink,
-        on_click, on_use, paragraph, picture, progress_bar, put_into, separated, set_button,
-        set_icon_button, set_insets, set_size, set_switch, set_text, state, stays_small,
-        takes_the_rest, text_button,
+        on_click, on_use, padded, paragraph, picture, progress_bar, put_into, separated,
+        set_button, set_icon_button, set_size, set_switch, set_text, state, stays_small,
+        stays_whole, takes_the_rest, text_button,
     },
     draw::{Bar, Plate, Weight, sign, symbol},
     program,
@@ -31,6 +31,9 @@ const PADDING: f64 = 12.0;
 
 /// Size of the picture in front of a row.
 const SIGN: f64 = 30.0;
+
+/// Room between the parts of a row.
+const GAP: f64 = 12.0;
 
 thread_local! {
     /// The bar that shows the microphone, if there is one.
@@ -57,11 +60,7 @@ fn group(width: f64, mtm: MainThreadMarker) -> Drawn<Group> {
     let area = Plate::new(&NSColor::quaternarySystemFillColor(), 12.0, mtm);
     put_into(&area, &rows.column, 0.0, 0.0);
     // The words stand above and below the names in the rows.
-    let indent = |label: &NSTextField| {
-        let line = line(0.0, &[label], mtm);
-        set_insets(&line, 0.0, PADDING);
-        line
-    };
+    let indent = |label: &NSTextField| padded(label, 0.0, PADDING, mtm);
     let (above, below) = (indent(&title), indent(&note));
     let view = column(8.0, Some(width), &[&above, &area, &below], mtm);
     Drawn::new(&view, move |group: &Group| {
@@ -99,21 +98,25 @@ fn named(row: &Row, width: f64, mtm: MainThreadMarker) -> Drawn<Row> {
     let (control, set_control) = control(&row.control, mtm);
     stays_small(&control);
 
-    // The note gets what the control leaves.
-    let pictures = if has_sign { SIGN + 12.0 } else { 0.0 };
-    let room = width - 2.0 * PADDING - pictures - control.fittingSize().width.max(120.0) - 16.0;
-    let name = paragraph("", Style::Body, room, mtm);
-    let note = paragraph("", Style::Note, room, mtm);
+    let name = paragraph("", Style::Body, width, mtm);
+    let note = paragraph("", Style::Note, width, mtm);
     may_shrink(&name);
     may_shrink(&note);
     let texts = column(2.0, None, &[&name, &note], mtm);
     takes_the_rest(&texts);
-    let content = line(12.0, &[&image, &texts, &control], mtm);
-    set_insets(&content, if has_sign { 12.0 } else { 9.0 }, PADDING);
-    let view = separated(&content, width, PADDING, mtm);
+    let content = line(GAP, &[&image, &texts, &control], mtm);
+    let view = separated(&content, width, if has_sign { 12.0 } else { 9.0 }, PADDING, mtm);
     Drawn::new(&view, move |row: &Row| {
         if row.sign.is_some() != has_sign || row.name.is_empty() || !set_control(&row.control) {
             return false;
+        }
+        // The words get what the control leaves.
+        let room = width - 2.0 * PADDING - control.fittingSize().width - GAP;
+        let room = if has_sign { room - SIGN - GAP } else { room };
+        for words in [&name, &note] {
+            if (words.preferredMaxLayoutWidth() - room).abs() > 0.5 {
+                words.setPreferredMaxLayoutWidth(room);
+            }
         }
         if shown.replace(row.sign) != row.sign {
             image.setImage(row.sign.map(|s| sign(s, SIGN)).as_deref());
@@ -132,8 +135,7 @@ fn alone(row: &Row, width: f64, mtm: MainThreadMarker) -> Drawn<Row> {
     stays_small(&control);
     let gap = super::controls::spacer(mtm);
     let content = line(0.0, &[&control, &gap], mtm);
-    set_insets(&content, 9.0, PADDING);
-    let view = separated(&content, width, PADDING, mtm);
+    let view = separated(&content, width, 9.0, PADDING, mtm);
     Drawn::new(&view, move |row: &Row| row.name.is_empty() && set_control(&row.control))
 }
 
@@ -183,6 +185,7 @@ fn control(control: &Control, mtm: MainThreadMarker) -> (Retained<NSView>, SetCo
         }
         Control::Text(_) => {
             let words = label("", Style::Body, mtm);
+            stays_whole(&words);
             words.setTextColor(Some(&NSColor::secondaryLabelColor()));
             let view = view(&words);
             let set = move |control: &Control| {
@@ -196,6 +199,7 @@ fn control(control: &Control, mtm: MainThreadMarker) -> (Retained<NSView>, SetCo
             let tick = picture(16.0, mtm);
             tick.setImage(Some(&sign(Sign::Done, 16.0)));
             let words = label("", Style::Body, mtm);
+            stays_whole(&words);
             words.setTextColor(Some(&NSColor::secondaryLabelColor()));
             let both = line(5.0, &[&tick, &words], mtm);
             let set = move |control: &Control| {
@@ -278,16 +282,13 @@ fn model(width: f64, mtm: MainThreadMarker) -> Drawn<Row> {
     let radio = NSButton::new(mtm);
     radio.setButtonType(NSButtonType::Radio);
     let note = paragraph("", Style::Note, width - 2.0 * PADDING - 230.0, mtm);
-    let below = line(0.0, &[&note], mtm);
-    below.setEdgeInsets(objc2_foundation::NSEdgeInsets {
-        top: 0.0,
-        left: INDENT,
-        bottom: 0.0,
-        right: 0.0,
-    });
+    let gap = NSView::new(mtm);
+    set_size(&gap, Some(INDENT), None);
+    let below = line(0.0, &[&gap, &note], mtm);
     let texts = column(2.0, None, &[&radio, &below], mtm);
     takes_the_rest(&texts);
     let words = label("", Style::Note, mtm);
+    stays_whole(&words);
     let bar = progress_bar(mtm);
     set_size(&bar, Some(120.0), None);
     let right = column(4.0, None, &[&words, &bar], mtm);
@@ -296,8 +297,7 @@ fn model(width: f64, mtm: MainThreadMarker) -> Drawn<Row> {
     stays_small(&button);
     stays_small(&right);
     let content = line(10.0, &[&texts, &right, &button], mtm);
-    set_insets(&content, 10.0, PADDING);
-    let view = separated(&content, width, PADDING, mtm);
+    let view = separated(&content, width, 10.0, PADDING, mtm);
     Drawn::new(&view, move |row: &Row| {
         let Control::Model { choice, state: shown, button: next, progress } = &row.control else {
             return false;
@@ -335,8 +335,7 @@ fn word(width: f64, mtm: MainThreadMarker) -> Drawn<Row> {
     stays_small(&remove);
     let content = line(8.0, &[&heard, &arrow, &written, &remove], mtm);
     heard.widthAnchor().constraintEqualToAnchor(&written.widthAnchor()).setActive(true);
-    set_insets(&content, 7.0, PADDING);
-    let view = separated(&content, width, PADDING, mtm);
+    let view = separated(&content, width, 7.0, PADDING, mtm);
     Drawn::new(&view, move |row: &Row| {
         let Control::Word { index, heard: a, written: b, remove: button } = &row.control else {
             return false;

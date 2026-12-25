@@ -20,16 +20,19 @@ use objc2::{
     sel,
 };
 use objc2_app_kit::{
-    NSAccessibility, NSBezelStyle, NSButton, NSCellImagePosition, NSColor, NSControl,
-    NSControlSize, NSControlStateValueOff, NSControlStateValueOn, NSFont, NSFontWeight,
-    NSFontWeightLight, NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold, NSImage,
-    NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation, NSLayoutPriority,
-    NSLineBreakMode, NSMenu, NSMenuItem, NSPopUpButton, NSProgressIndicator, NSStackView, NSSwitch,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView,
+    NSAccessibility, NSAccessibilityPopUpButtonRole, NSBezelStyle, NSButton, NSCellImagePosition,
+    NSColor, NSControl, NSControlSize, NSControlStateValueOff, NSControlStateValueOn, NSEventMask,
+    NSFont, NSFontWeight, NSFontWeightLight, NSFontWeightMedium, NSFontWeightRegular,
+    NSFontWeightSemibold, NSImage, NSImageView, NSLayoutAttribute, NSLayoutConstraintOrientation,
+    NSLayoutPriority, NSLineBreakMode, NSMenu, NSMenuItem, NSPopUpButton, NSProgressIndicator,
+    NSStackView, NSSwitch, NSTextAlignment, NSTextField, NSUserInterfaceLayoutOrientation, NSView,
 };
-use objc2_foundation::{NSArray, NSEdgeInsets, NSInteger, NSString};
+use objc2_foundation::{NSArray, NSInteger, NSPoint, NSString};
 
-use super::{draw::Plate, program};
+use super::{
+    draw::{Plate, Weight, symbol},
+    program,
+};
 
 /// What a control calls.
 type Handler = Rc<dyn Fn(&AnyObject)>;
@@ -133,14 +136,19 @@ pub(super) fn menu_title(title: &str, mtm: MainThreadMarker) -> Retained<NSMenuI
     item
 }
 
-/// Fills a menu with choices, of which one has a tick.
-pub(super) fn add_choices(menu: &NSMenu, choices: &[Choice]) {
+/// Fills a menu with choices, of which one has a tick. Gives back that one.
+pub(super) fn add_choices(menu: &NSMenu, choices: &[Choice]) -> Option<Retained<NSMenuItem>> {
     menu.setAutoenablesItems(false);
+    let mut chosen = None;
     for choice in choices {
         let item = menu_item(&choice.title, &choice.action, menu.mtm());
         item.setState(state(choice.chosen));
         menu.addItem(&item);
+        if choice.chosen {
+            chosen = Some(item);
+        }
     }
+    chosen
 }
 
 /// On or off, as AppKit writes it.
@@ -289,14 +297,6 @@ impl PopUp {
         Self { button, shown: Rc::default() }
     }
 
-    /// One that looks like a note below a name.
-    pub(super) fn quiet(mtm: MainThreadMarker) -> Self {
-        let this = Self::new(NSControlSize::Small, mtm);
-        this.button.setBordered(false);
-        this.button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
-        this
-    }
-
     /// One with a fixed title, for things to do.
     pub(super) fn pulling_down(size: NSControlSize, mtm: MainThreadMarker) -> Self {
         let this = Self::new(size, mtm);
@@ -324,11 +324,65 @@ impl PopUp {
         }
         let mtm = self.button.mtm();
         let menu = NSMenu::new(mtm);
-        // The first line of such a menu is the title of the button.
-        title.iter().for_each(|title| menu.addItem(&menu_title(title, mtm)));
+        if let Some(title) = title {
+            // The first line of such a menu is the title of the button, and as grey as the button.
+            let title = menu_title(title, mtm);
+            title.setEnabled(true);
+            menu.addItem(&title);
+        }
         add_choices(&menu, choices);
         self.button.setMenu(Some(&menu));
         self.shown.replace(choices.to_vec());
+    }
+}
+
+/// A choice that looks like a note below a name. A click opens a menu.
+///
+/// An [`NSPopUpButton`] without a border begins its words at another place when they are too long.
+/// These always stand exactly below the name.
+#[derive(Clone)]
+pub(super) struct QuietChoice {
+    pub(super) button: Retained<NSButton>,
+    shown: Rc<RefCell<Vec<Choice>>>,
+}
+
+impl QuietChoice {
+    pub(super) fn new(mtm: MainThreadMarker) -> Self {
+        let button = icon_button(&symbol("chevron.up.chevron.down", 8.0, Weight::Semibold), mtm);
+        button.setImagePosition(NSCellImagePosition::ImageTrailing);
+        button.setImageHugsTitle(true);
+        button.setFont(Some(&Style::Note.font()));
+        button.setAlignment(NSTextAlignment::Left);
+        button.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        // Like every menu of macOS, it opens when the mouse goes down.
+        button.sendActionOn(NSEventMask::LeftMouseDown);
+        // SAFETY: a constant of AppKit.
+        button.setAccessibilityRole(Some(unsafe { NSAccessibilityPopUpButtonRole }));
+        may_shrink(&button);
+        Self { button, shown: Rc::default() }
+    }
+
+    pub(super) fn set(&self, name: &str, choices: &[Choice]) {
+        self.button.setAccessibilityLabel(Some(&NSString::from_str(name)));
+        if *self.shown.borrow() == choices {
+            return;
+        }
+        let chosen = choices.iter().find(|choice| choice.chosen);
+        self.button.setTitle(&NSString::from_str(chosen.map_or("", |choice| &choice.title)));
+        let shown = self.shown.clone();
+        shown.replace(choices.to_vec());
+        on_use(&self.button, move |sender| {
+            let Some(button) = sender.downcast_ref::<NSButton>() else { return };
+            let menu = NSMenu::new(button.mtm());
+            let chosen = add_choices(&menu, &shown.borrow());
+            // The words in the menu stand to the right of the tick.
+            let corner = NSPoint::new(-22.0, -4.0);
+            menu.popUpMenuPositioningItem_atLocation_inView(
+                chosen.as_deref(),
+                corner,
+                Some(button),
+            );
+        });
     }
 }
 
@@ -362,6 +416,8 @@ pub(super) fn column(
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
     stack.setAlignment(NSLayoutAttribute::Leading);
     stack.setSpacing(spacing);
+    // Nothing is higher than it has to be. Windows follow this.
+    stack.setHuggingPriority_forOrientation(750.0, NSLayoutConstraintOrientation::Vertical);
     set_size(&stack, width, None);
     stack
 }
@@ -379,14 +435,16 @@ pub(super) fn line(
     stack
 }
 
-/// Room between the edge of a stack and its views.
-pub(super) fn set_insets(stack: &NSStackView, vertical: f64, horizontal: f64) {
-    stack.setEdgeInsets(NSEdgeInsets {
-        top: vertical,
-        left: horizontal,
-        bottom: vertical,
-        right: horizontal,
-    });
+/// A view with room around it. The insets of a stack do not work for a stack within it.
+pub(super) fn padded(
+    view: &NSView,
+    vertical: f64,
+    horizontal: f64,
+    mtm: MainThreadMarker,
+) -> Retained<NSView> {
+    let outer = NSView::new(mtm);
+    put_into(&outer, view, vertical, horizontal);
+    outer
 }
 
 /// An invisible view that takes all room that is left in a line.
@@ -416,8 +474,17 @@ fn hug(view: &NSView, priority: NSLayoutPriority) {
 
 /// The view may be narrower than its content.
 pub(super) fn may_shrink(view: &NSView) {
+    resist(view, 240.0);
+}
+
+/// The view shows all of its content, even if other things have to be narrower for that.
+pub(super) fn stays_whole(view: &NSView) {
+    resist(view, 751.0);
+}
+
+fn resist(view: &NSView, priority: NSLayoutPriority) {
     let horizontal = NSLayoutConstraintOrientation::Horizontal;
-    view.setContentCompressionResistancePriority_forOrientation(240.0, horizontal);
+    view.setContentCompressionResistancePriority_forOrientation(priority, horizontal);
 }
 
 /// Gives a view a fixed size.
@@ -446,17 +513,19 @@ pub(super) fn put_into(outer: &NSView, inner: &NSView, vertical: f64, horizontal
     }
 }
 
-/// A row with a thin line above it.
+/// A row of a group with room around it and a thin line above it.
 pub(super) fn separated(
     row: &NSView,
     width: f64,
-    inset: f64,
+    vertical: f64,
+    horizontal: f64,
     mtm: MainThreadMarker,
 ) -> Retained<NSStackView> {
     let hairline = Plate::new(&NSColor::separatorColor(), 0.0, mtm);
-    set_size(&hairline, Some(width - 2.0 * inset), Some(1.0));
-    set_size(row, Some(width), None);
-    let view = column(0.0, Some(width), &[&hairline, row], mtm);
+    set_size(&hairline, Some(width - 2.0 * horizontal), Some(1.0));
+    let row = padded(row, vertical, horizontal, mtm);
+    set_size(&row, Some(width), None);
+    let view = column(0.0, Some(width), &[&hairline, &row], mtm);
     view.setAlignment(NSLayoutAttribute::CenterX);
     view
 }

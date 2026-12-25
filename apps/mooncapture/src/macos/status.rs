@@ -103,6 +103,11 @@ impl StatusItem {
     }
 
     fn update_panel(&self, app: &App) {
+        // Otherwise it would look like the menu bar, which is dark above a dark wallpaper.
+        let look = NSApplication::sharedApplication(self.mtm).effectiveAppearance();
+        if self.popover.appearance().map(|shown| shown.name()) != Some(look.name()) {
+            self.popover.setAppearance(Some(&look));
+        }
         let size = self.panel.update(&app.panel(&ZonedDateTime::now()));
         if self.popover.contentSize() != size {
             self.popover.setContentSize(size);

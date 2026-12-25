@@ -269,7 +269,7 @@ pub fn moments(places: &Places, locale: Locale, now: &ZonedDateTime) -> Vec<(&'s
     let mut d = missing.clone();
     d.click(Action::Download(Model::Compact));
     let line = TranscriberEvent::Downloading { done: 214_000_000, total: SIZES[0].1 };
-    d.send(Event::Downloader(Model::Compact, line));
+    d.send(Event::Downloader(Model::Compact, line.clone()));
     keep("download", &d);
     d.send(Event::DownloaderEnded(Model::Compact, Some(5)));
     keep("offline", &d);
@@ -287,6 +287,10 @@ pub fn moments(places: &Places, locale: Locale, now: &ZonedDateTime) -> Vec<(&'s
     }));
     d.models([SIZES[0].1, SIZES[1].1]);
     keep("first-start", &d);
+    d.send(Event::System(System { screen: false, ..Driver::system() }));
+    d.click(Action::Download(Model::Compact));
+    d.send(Event::Downloader(Model::Compact, line));
+    keep("first-start-download", &d);
 
     let words =
         [("cu bơ nét", "Kubernetes"), ("đép lói", "deploy"), ("mun cáp chờ", "MoonCapture")];

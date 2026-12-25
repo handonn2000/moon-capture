@@ -32,11 +32,10 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build -p mooncapture --locked --features tour
       - run: target/debug/mooncapture --tour "$RUNNER_TEMP/tour"
-      - name: Write the pictures into the log
+      # The log of a step ends after 2 MB.
+      - name: Write the light pictures into the log
         if: ${{ !cancelled() }}
-        run: |
-          cd "$RUNNER_TEMP/tour"
-          for picture in *.png; do
-            sips -s format jpeg -s formatOptions 75 "$picture" --out picture.jpg > /dev/null
-            echo "picture ${picture%.png} $(base64 < picture.jpg | tr -d '\n')"
-          done
+        run: .github/print-pictures.sh "$RUNNER_TEMP"/tour/*-light.png
+      - name: Write the dark pictures into the log
+        if: ${{ !cancelled() }}
+        run: .github/print-pictures.sh "$RUNNER_TEMP"/tour/*-dark.png
