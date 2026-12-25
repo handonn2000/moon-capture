@@ -26,7 +26,10 @@ mod welcome;
 use std::{fs::File, process::ExitCode};
 
 use objc2::{MainThreadMarker, runtime::ProtocolObject};
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSRunningApplication, NSWorkspace,
+};
+use objc2_foundation::NSBundle;
 
 use delegate::Delegate;
 use program::Folders;
@@ -53,10 +56,12 @@ pub(crate) fn run() -> ExitCode {
         return ExitCode::FAILURE;
     }
     log::start(&folders.log());
-    // Two of them would write the same files. macOS prevents that for apps in a bundle.
+    // Two of them would write the same files. macOS prevents that only for the same bundle, not
+    // for one on a disk image and one in the folder for apps.
     let lock = File::create(folders.lock());
     if lock.as_ref().is_ok_and(|lock| lock.try_lock().is_err()) {
         eprintln!("MoonCapture is running already.");
+        show_the_other();
         return ExitCode::FAILURE;
     }
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "started");
@@ -66,4 +71,15 @@ pub(crate) fn run() -> ExitCode {
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     app.run();
     ExitCode::SUCCESS
+}
+
+/// Asks the MoonCapture that runs already to open its panel.
+fn show_the_other() {
+    let Some(identifier) = NSBundle::mainBundle().bundleIdentifier() else { return };
+    let this = NSRunningApplication::currentApplication();
+    let all = NSRunningApplication::runningApplicationsWithBundleIdentifier(&identifier);
+    let other = all.iter().find(|app| *app != this);
+    if let Some(url) = other.and_then(|other| other.bundleURL()) {
+        NSWorkspace::sharedWorkspace().openURL(&url);
+    }
 }

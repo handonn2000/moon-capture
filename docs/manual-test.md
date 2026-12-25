@@ -22,6 +22,8 @@ rm -r ~/Library/Application\ Support/MoonCapture   # settings, history, models
       page of System Settings, and the row changes once the permission is there
 - [ ] The model downloads. The download goes on after the network was gone for a minute
 - [ ] After "Get Started" the icon is in the menu bar and the window is gone
+- [ ] Open the copy on the disk image while the other one runs: there is still one icon, and
+      its panel opens
 
 ## 2. Record
 
