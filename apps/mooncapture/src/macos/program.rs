@@ -403,7 +403,9 @@ impl Program {
             || self.welcome.get().is_some_and(|welcome| welcome.window.isVisible())
     }
 
-    fn carry_out(&'static self, effect: Effect) {
+    pub(super) fn icon(&self) -> &StatusItem { &self.icon }
+
+    pub(super) fn carry_out(&'static self, effect: Effect) {
         match effect {
             Effect::ClosePanel => self.icon.close(),
             Effect::ShowPanel => self.show_panel(),

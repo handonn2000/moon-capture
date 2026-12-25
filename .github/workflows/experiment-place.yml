@@ -1,0 +1,47 @@
+name: Experiment with the place of the icon
+on:
+  push:
+    branches: [experiment-place]
+permissions:
+  contents: read
+concurrency:
+  group: experiment-place
+  cancel-in-progress: true
+jobs:
+  place:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, xcode-27]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sw_vers; xcodebuild -version
+      - run: rustup toolchain install
+      - run: cargo build -p mooncapture --locked --features tour
+      - name: Look
+        run: |
+          mkdir -p "$RUNNER_TEMP/home/data" "$RUNNER_TEMP/place"
+          echo '{"welcomed":true}' > "$RUNNER_TEMP/home/data/settings.json"
+          app="$RUNNER_TEMP/Test.app/Contents"; mkdir -p "$app/MacOS"
+          sed 's/VERSION/0.1.0/' apps/mooncapture/bundle/Info.plist > "$app/Info.plist"
+          cp target/debug/mooncapture "$app/MacOS/MoonCapture"
+          codesign --force --sign - "$RUNNER_TEMP/Test.app"
+          MOONCAPTURE_HOME="$RUNNER_TEMP/home" "$app/MacOS/MoonCapture" --rehearse place "$RUNNER_TEMP/place" -AppleLanguages '(vi)'
+      - name: Choose
+        if: ${{ !cancelled() }}
+        run: |
+          app="$RUNNER_TEMP/Test.app/Contents"
+          MOONCAPTURE_HOME="$RUNNER_TEMP/home" "$app/MacOS/MoonCapture" --rehearse choose "$RUNNER_TEMP/choose" -AppleLanguages '(vi)'
+      - name: Logs
+        if: ${{ !cancelled() }}
+        run: tail -n +1 "$RUNNER_TEMP"/home/logs/*; find "$RUNNER_TEMP/home" -type f -exec ls -l {} +
+      - name: Pictures of the picker
+        if: ${{ !cancelled() }}
+        run: .github/print-pictures.sh "$RUNNER_TEMP"/choose/*.png
+      - name: Pictures of the icon
+        if: ${{ !cancelled() }}
+        run: .github/print-pictures.sh "$RUNNER_TEMP"/place/*.png

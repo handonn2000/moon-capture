@@ -287,6 +287,37 @@ impl StatusItem {
     }
 }
 
+#[cfg(feature = "tour")]
+impl StatusItem {
+    pub(super) fn facts(&self) -> String {
+        let popover = self.panel.view.window().map(|w| (w.isVisible(), w.frame()));
+        format!("{} | open {} {}", place(&self.item, self.mtm), self.popover.isShown(), popover.map(|(v, f)| format!("visible {v} {}", rect(f))).unwrap_or_default())
+    }
+
+    pub(super) fn exp_hide(&self, hidden: bool) {
+        self.item.setVisible(!hidden);
+    }
+
+    pub(super) fn exp_open_at(&self, app: &App, view: &objc2_app_kit::NSView) {
+        self.update_panel(app);
+        self.popover.showRelativeToRect_ofView_preferredEdge(view.bounds(), view, NSRectEdge::MinY);
+    }
+}
+
+#[cfg(feature = "tour")]
+pub(super) fn rect(r: objc2_foundation::NSRect) -> String {
+    format!("{:.0},{:.0} {:.0}x{:.0}", r.origin.x, r.origin.y, r.size.width, r.size.height)
+}
+
+#[cfg(feature = "tour")]
+pub(super) fn place(item: &NSStatusItem, mtm: MainThreadMarker) -> String {
+    let window = item.button(mtm).and_then(|button| button.window());
+    let window = window.map(|w| {
+        format!("window {} visible {} occlusion {:#x} screen {}", rect(w.frame()), w.isVisible(), w.occlusionState().0, w.screen().is_some())
+    });
+    format!("item {} {}", item.isVisible(), window.unwrap_or_else(|| "no window".into()))
+}
+
 /// A menu with these lines.
 pub(super) fn menu(items: &[MenuItem], mtm: MainThreadMarker) -> Retained<NSMenu> {
     let menu = NSMenu::new(mtm);
