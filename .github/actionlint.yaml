@@ -1,0 +1,3 @@
+self-hosted-runner:
+  # A machine of GitHub that actionlint does not know yet.
+  labels: [xcode-27]

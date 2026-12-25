@@ -1,4 +1,4 @@
-# Uses the real app like a person would, on Macs with macOS 15 and 26: the first start, a
+# Uses the real app like a person would, on Macs with macOS 15, 26 and 27: the first start, a
 # recording with a pause, its transcript, and what happens when the app ends while it records.
 # The voice of macOS is what people say. The log has pictures of what the user sees, and of every
 # other state of the app with invented data, so that its look can be checked without a Mac.
@@ -28,7 +28,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        # The only label with macOS 27.
+        os: [macos-15, macos-26, xcode-27]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -64,6 +65,9 @@ jobs:
         run: |
           MoonCapture --rehearse crash "$RUNNER_TEMP/crash" -AppleLanguages '(vi)' && exit 1
           MoonCapture --rehearse next-start "$RUNNER_TEMP/crash" -AppleLanguages '(vi)'
+      - name: Open the panel while macOS hides the icon
+        if: ${{ !cancelled() }}
+        run: MoonCapture --rehearse hidden-icon "$RUNNER_TEMP/hidden" -AppleLanguages '(vi)'
       - name: Write the logs of the app into the log
         if: ${{ !cancelled() }}
         run: |
@@ -72,11 +76,10 @@ jobs:
       - name: Write the pictures of the rehearsal into the log
         if: ${{ !cancelled() }}
         run: |
-          for scene in first quit crash; do
-            mkdir -p "$RUNNER_TEMP/pictures"
-            for picture in "$RUNNER_TEMP/$scene"/*.png; do
-              cp "$picture" "$RUNNER_TEMP/pictures/$scene-$(basename "$picture")"
-            done
+          mkdir "$RUNNER_TEMP/pictures"
+          for picture in "$RUNNER_TEMP"/{first,quit,crash,hidden}/*.png; do
+            [ -e "$picture" ] || continue
+            cp "$picture" "$RUNNER_TEMP/pictures/$(basename "$(dirname "$picture")")-$(basename "$picture")"
           done
           .github/print-pictures.sh "$RUNNER_TEMP"/pictures/*.png
       # The log of a step ends after 2 MB.
