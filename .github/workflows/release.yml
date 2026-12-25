@@ -13,6 +13,10 @@ name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      machine:
+        description: Where to build. Liquid Glass needs the SDK of macOS 26 or newer
+        default: macos-26
 
 permissions:
   contents: read
@@ -20,8 +24,7 @@ permissions:
 jobs:
   release:
     name: Build the disk image
-    # Liquid Glass needs the SDK of macOS 26 or newer.
-    runs-on: macos-26
+    runs-on: ${{ inputs.machine }}
     timeout-minutes: 60
     permissions:
       contents: write
