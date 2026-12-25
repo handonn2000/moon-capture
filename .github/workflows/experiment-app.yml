@@ -1,33 +1,18 @@
-# Uses the real app like a person would, on Macs with macOS 15 and 26: the first start, a
-# recording with a pause, its transcript, and what happens when the app ends while it records.
-# The voice of macOS is what people say. The log has pictures of what the user sees.
-name: Rehearsal
-
+name: Experiment with the app
 on:
   push:
-    branches: [main]
-    paths:
-      - apps/**
-      - crates/**
-      - xtask/**
-      - Cargo.lock
-      - .github/workflows/rehearsal.yml
-  workflow_dispatch:
-
+    branches: [experiment-app]
 permissions:
   contents: read
-
 concurrency:
-  group: rehearsal-${{ github.ref }}
+  group: experiment-app
   cancel-in-progress: true
-
 jobs:
-  rehearsal:
-    name: Rehearsal on ${{ matrix.os }}
+  app:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-26, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -35,8 +20,24 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Icon
+        run: |
+          ls -d /Applications/Xcode*; xcodebuild -version
+          newest=$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)
+          DEVELOPER_DIR=$newest/Contents/Developer cargo xtask icon
+          ls -l apps/mooncapture/icon
+          sips -s format png apps/mooncapture/icon/AppIcon.icns --out "$RUNNER_TEMP/icon.png"
+          .github/print-pictures.sh "$RUNNER_TEMP/icon.png"
+          echo "file AppIcon.icns $(base64 < apps/mooncapture/icon/AppIcon.icns | tr -d '\n')"
+          echo "file Assets.car $(xz -9 < apps/mooncapture/icon/Assets.car | base64 | tr -d '\n')"
       - run: cargo xtask bundle --tour
+      - name: Look at the bundle
+        run: |
+          find target/bundle -type f | xargs ls -l
+          codesign --verify --strict --verbose=2 target/bundle/MoonCapture.app
+          codesign -d -r- --entitlements - target/bundle/MoonCapture.app
+          otool -L target/bundle/MoonCapture.app/Contents/MacOS/MoonCapture
+          vtool -show-build target/bundle/MoonCapture.app/Contents/MacOS/MoonCapture
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/home/data/Models
@@ -47,10 +48,11 @@ jobs:
           echo "MOONCAPTURE_HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
           echo "$programs" >> "$GITHUB_PATH"
           "$programs/mooncapture-transcriber" --data-dir "$RUNNER_TEMP/home/data" models pull compact
-          say -v '?' | grep vi_
+          say -v '?' | grep -E 'vi_|en_US' || true
       - name: From the first start to the transcript
         run: MoonCapture --rehearse first-start "$RUNNER_TEMP/first" -AppleLanguages '(vi)'
       - name: Quit while it records
+        if: ${{ !cancelled() }}
         run: |
           MoonCapture --rehearse quit "$RUNNER_TEMP/quit" -AppleLanguages '(vi)'
           MoonCapture --rehearse next-start "$RUNNER_TEMP/quit" -AppleLanguages '(vi)'
@@ -67,10 +69,20 @@ jobs:
       - name: Write the pictures into the log
         if: ${{ !cancelled() }}
         run: |
+          mkdir -p "$RUNNER_TEMP/pictures"
           for scene in first quit crash; do
-            mkdir -p "$RUNNER_TEMP/pictures"
             for picture in "$RUNNER_TEMP/$scene"/*.png; do
               cp "$picture" "$RUNNER_TEMP/pictures/$scene-$(basename "$picture")"
             done
           done
           .github/print-pictures.sh "$RUNNER_TEMP"/pictures/*.png
+      - name: Disk image
+        if: ${{ !cancelled() }}
+        run: |
+          cargo xtask dmg --tour
+          ls -l target/bundle
+          mkdir "$RUNNER_TEMP/mounted"
+          hdiutil attach target/bundle/*.dmg -nobrowse -mountpoint "$RUNNER_TEMP/mounted"
+          ls -la "$RUNNER_TEMP/mounted"
+          codesign --verify --strict --verbose=2 "$RUNNER_TEMP/mounted/MoonCapture.app"
+          hdiutil detach "$RUNNER_TEMP/mounted"
