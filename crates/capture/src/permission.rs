@@ -3,20 +3,10 @@
 //! The user is asked once. After a refusal, only System Settings can change the answer.
 
 use block2::RcBlock;
+use mooncapture_core::recording::Permission;
 use objc2::runtime::Bool;
 use objc2_av_foundation::{AVAuthorizationStatus, AVCaptureDevice, AVMediaType, AVMediaTypeAudio};
 use objc2_core_graphics::{CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess};
-
-/// What the user has said.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Permission {
-    /// We may.
-    Granted,
-    /// We may not. Only System Settings can change this.
-    Denied,
-    /// The user has not been asked.
-    NotAsked,
-}
 
 /// Whether we may record the screen and the sound of the Mac.
 ///

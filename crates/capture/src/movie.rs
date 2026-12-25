@@ -11,6 +11,7 @@ use std::{
 use mooncapture_core::{
     assembler::{Piece, Track},
     audio::OUTPUT_RATE,
+    recording::CaptureError,
     settings::Codec,
     time::RecordingTime,
     video::PixelSize,
@@ -42,7 +43,7 @@ use objc2_core_video::{
 use objc2_foundation::{NSDictionary, NSNumber, NSString, NSURL};
 
 use crate::{
-    error::CaptureError,
+    error::{check, failure},
     sample::Picture,
     system::{created, media_time, wait},
 };
@@ -100,7 +101,7 @@ impl Movie {
                 AVFileTypeMPEG4.expect("exists since macOS 10.7"),
             )
         }
-        .map_err(|error| CaptureError::new("creating the movie", &error))?;
+        .map_err(|error| failure("creating the movie", &error))?;
         // SAFETY: allowed until writing starts.
         unsafe {
             writer.setInitialMovieFragmentInterval(media_time(1, 1));
@@ -151,6 +152,12 @@ impl Movie {
             movie.writer.startSessionAtSourceTime(media_time(0, 1));
         }
         Ok(movie)
+    }
+
+    /// How fast such a file grows at most, when the picture changes all the time.
+    pub(crate) fn bytes_per_second(video: Video, tracks: &[Track]) -> u64 {
+        let sound: u32 = tracks.iter().map(|track| sound_bit_rate(*track)).sum();
+        u64::from(video.bit_rate + sound) / 8
     }
 
     /// Whether the encoder can take a picture now.
@@ -251,7 +258,7 @@ impl Movie {
     fn failure(&self, doing: &'static str) -> CaptureError {
         // SAFETY: only reads.
         match unsafe { self.writer.error() } {
-            Some(error) => CaptureError::new(doing, &error),
+            Some(error) => failure(doing, &error),
             None => CaptureError::NoAnswer(doing),
         }
     }
@@ -314,12 +321,15 @@ fn video_settings(video: Video) -> Retained<NSDictionary<NSString, AnyObject>> {
     }
 }
 
-fn sound_settings(track: Track) -> Retained<NSDictionary<NSString, AnyObject>> {
-    let bit_rate = match track {
+fn sound_bit_rate(track: Track) -> u32 {
+    match track {
         Track::Mix => 160_000,
         Track::Only(_) if track.channels() == 2 => 128_000,
         Track::Only(_) => 96_000,
-    };
+    }
+}
+
+fn sound_settings(track: Track) -> Retained<NSDictionary<NSString, AnyObject>> {
     let channels = u32::try_from(track.channels()).unwrap_or(1);
     // SAFETY: constants of AVFoundation.
     unsafe {
@@ -327,7 +337,7 @@ fn sound_settings(track: Track) -> Retained<NSDictionary<NSString, AnyObject>> {
             (key(AVFormatIDKey), number(kAudioFormatMPEG4AAC)),
             (key(AVSampleRateKey), number(OUTPUT_RATE)),
             (key(AVNumberOfChannelsKey), number(channels)),
-            (key(AVEncoderBitRateKey), number(bit_rate)),
+            (key(AVEncoderBitRateKey), number(sound_bit_rate(track))),
         ])
     }
 }
@@ -389,7 +399,7 @@ fn sound_buffer(
             NonNull::from(&mut block),
         );
         let block = created(DOING, status, block)?;
-        CaptureError::check(DOING, CMBlockBuffer::replace_data_bytes(source, &block, 0, bytes))?;
+        check(DOING, CMBlockBuffer::replace_data_bytes(source, &block, 0, bytes))?;
         let mut buffer = ptr::null_mut();
         let status = CMAudioSampleBufferCreateReadyWithPacketDescriptions(
             None,

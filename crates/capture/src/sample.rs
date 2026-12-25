@@ -7,6 +7,7 @@ use std::{
 
 use mooncapture_core::{
     audio::{PcmError, PcmLayout},
+    recording::CaptureError,
     time::CaptureTime,
 };
 use objc2::rc::Retained;
@@ -26,7 +27,7 @@ use objc2_screen_capture_kit::{SCFrameStatus, SCStreamFrameInfoStatus};
 use thiserror::Error;
 
 use crate::{
-    error::CaptureError,
+    error::check,
     system::{capture_time, created},
 };
 
@@ -218,13 +219,13 @@ impl Picture {
         // SAFETY: nobody else has the new buffer. Its rows are as long as it says, and it stays
         // locked while we write.
         unsafe {
-            CaptureError::check(DOING, CVPixelBufferLockBaseAddress(&buffer, unlocked))?;
+            check(DOING, CVPixelBufferLockBaseAddress(&buffer, unlocked))?;
             let pixels = CVPixelBufferGetBaseAddress(&buffer).cast::<u8>();
             let row = CVPixelBufferGetBytesPerRow(&buffer);
             let pixels = slice::from_raw_parts_mut(pixels, row * height as usize);
             let (pixels, _) = pixels.as_chunks_mut::<4>();
             pixels.fill(colour);
-            CaptureError::check(DOING, CVPixelBufferUnlockBaseAddress(&buffer, unlocked))?;
+            check(DOING, CVPixelBufferUnlockBaseAddress(&buffer, unlocked))?;
         }
         Ok(Self(buffer))
     }

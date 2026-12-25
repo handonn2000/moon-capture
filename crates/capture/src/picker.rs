@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use mooncapture_core::recording::CaptureError;
 use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send,
     rc::Retained,
@@ -13,7 +14,7 @@ use objc2_screen_capture_kit::{
     SCContentSharingPickerMode, SCContentSharingPickerObserver, SCStream,
 };
 
-use crate::{content::Content, error::CaptureError};
+use crate::{content::Content, error::failure};
 
 /// What the user did in the picker.
 #[derive(Clone, Debug)]
@@ -57,7 +58,7 @@ define_class!(
 
         #[unsafe(method(contentSharingPickerStartDidFailWithError:))]
         fn failed(&self, error: &NSError) {
-            self.ivars()(Choice::Failed(CaptureError::new("opening the picker", error)));
+            self.ivars()(Choice::Failed(failure("opening the picker", error)));
         }
     }
 );

@@ -4,6 +4,7 @@ use std::{sync::mpsc, time::Duration};
 
 use block2::RcBlock;
 use mooncapture_core::{
+    recording::CaptureError,
     settings::VideoSize,
     video::{PixelSize, picture_size},
 };
@@ -18,7 +19,7 @@ use objc2_screen_capture_kit::{
     SCContentFilter, SCDisplay, SCShareableContent, SCShareableContentStyle, SCWindow,
 };
 
-use crate::error::CaptureError;
+use crate::error::failure;
 
 /// How long macOS may take to list what is on the screen.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -165,7 +166,7 @@ impl Shareable {
             let answer = unsafe {
                 match (Retained::retain(content), error.as_ref()) {
                     (Some(content), _) => Ok(Self(content)),
-                    (None, Some(error)) => Err(CaptureError::new(DOING, error)),
+                    (None, Some(error)) => Err(failure(DOING, error)),
                     (None, None) => Err(CaptureError::NoAnswer(DOING)),
                 }
             };

@@ -26,11 +26,12 @@ mod mac {
     use mooncapture_capture::{
         content::Content,
         permission,
-        recorder::{Ending, Event, Reason, Recorder, Request},
+        recorder::{Recorder, Request},
     };
     use mooncapture_core::{
         locale::Locale,
         naming::movie_path,
+        recording::{Ending, Event, Reason},
         session::{FORMAT, Manifest, State, TranscriptRequest},
         settings::{Codec, Microphone, Settings, SystemSound},
     };

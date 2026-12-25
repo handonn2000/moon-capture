@@ -3,7 +3,7 @@
 use std::{path::Path, ptr::NonNull, sync::mpsc, time::Duration};
 
 use block2::{DynBlock, RcBlock};
-use mooncapture_core::time::CaptureTime;
+use mooncapture_core::{recording::CaptureError, time::CaptureTime};
 use objc2::{
     rc::Retained,
     runtime::{NSObjectProtocol, ProtocolObject},
@@ -14,7 +14,7 @@ use objc2_foundation::{
     NSURLVolumeAvailableCapacityForImportantUsageKey, NSURLVolumeAvailableCapacityKey,
 };
 
-use crate::error::CaptureError;
+use crate::error::{check, failure};
 
 /// The current time on the clock that stamps captured samples.
 pub(crate) fn now() -> CaptureTime {
@@ -48,7 +48,7 @@ pub(crate) fn wait(
     let (sender, receiver) = mpsc::sync_channel(1);
     let handler = RcBlock::new(move |error: *mut NSError| {
         // SAFETY: we get a living object or null.
-        let error = unsafe { error.as_ref() }.map(|error| CaptureError::new(doing, error));
+        let error = unsafe { error.as_ref() }.map(|error| failure(doing, error));
         // Nobody listens any more if the answer took too long.
         let _ = sender.try_send(error);
     });
@@ -120,7 +120,7 @@ pub(crate) unsafe fn created<T: objc2_core_foundation::Type>(
     status: i32,
     object: *mut T,
 ) -> Result<objc2_core_foundation::CFRetained<T>, CaptureError> {
-    CaptureError::check(doing, status)?;
+    check(doing, status)?;
     let object = NonNull::new(object).ok_or(CaptureError::NoAnswer(doing))?;
     // SAFETY: the caller says that the object is theirs to give away.
     Ok(unsafe { objc2_core_foundation::CFRetained::from_raw(object) })

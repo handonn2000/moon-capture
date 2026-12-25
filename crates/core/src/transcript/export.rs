@@ -3,7 +3,7 @@ use std::fmt::Write;
 use jiff::ZonedDateTime;
 
 use super::{Sentence, Transcript, Word, merge::text};
-use crate::{locale::Locale, session::Source};
+use crate::{format, locale::Locale, session::Source};
 
 /// Longest subtitle, in characters and in time of speech.
 const CUE: usize = 84;
@@ -72,7 +72,7 @@ impl Transcript {
             out,
             "- {}: {}",
             l.pick("Length", "Thời lượng"),
-            length(heading.duration_ms, l)
+            format::length(heading.duration_ms, l)
         );
         let _ = writeln!(out, "- {}: {}", l.pick("Recording", "Bản ghi"), heading.movie);
         let _ = writeln!(
@@ -92,13 +92,13 @@ impl Transcript {
             let start = paragraph[0].start_ms();
             if start / SECTION_MS != section {
                 section = start / SECTION_MS;
-                let _ = write!(out, "\n## {}\n", &clock(section * SECTION_MS, '.')[..8]);
+                let _ = write!(out, "\n## {}\n", format::clock(section * SECTION_MS));
             }
             let text: Vec<String> = paragraph.iter().map(Sentence::text).collect();
-            let time = &clock(start, '.')[..8];
+            let time = format::clock(start);
             let label = match self.named {
                 true => format!("{time} {}:", name(paragraph[0].source, l)),
-                false => time.to_owned(),
+                false => time,
             };
             let _ = write!(out, "\n**{label}** {}\n", text.join(" "));
         }
@@ -155,18 +155,7 @@ fn size(words: &[Word]) -> usize {
 }
 
 fn clock(ms: u64, separator: char) -> String {
-    let (h, m, s) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60);
-    format!("{h:02}:{m:02}:{s:02}{separator}{:03}", ms % 1000)
-}
-
-fn length(ms: u64, locale: Locale) -> String {
-    let (hours, minutes, seconds) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1000 % 60);
-    let (h, m, s) = locale.pick(("h", "min", "s"), ("giờ", "phút", "giây"));
-    match (hours, minutes) {
-        (0, 0) => format!("{seconds} {s}"),
-        (0, _) => format!("{minutes} {m}"),
-        _ => format!("{hours} {h} {minutes} {m}"),
-    }
+    format!("{}{separator}{:03}", format::clock(ms), ms % 1000)
 }
 
 #[cfg(test)]

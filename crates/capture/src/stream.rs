@@ -6,11 +6,14 @@ use std::{
         atomic::{AtomicUsize, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use dispatch2::{DispatchQoS, DispatchQueue, DispatchQueueAttr, DispatchRetained};
-use mooncapture_core::{session::Source, time::CaptureTime, video::PixelSize};
+use mooncapture_core::{
+    recording::CaptureError, session::Source, settings::Microphone, time::CaptureTime,
+    video::PixelSize,
+};
 use objc2::{
     AnyThread, DefinedClass, define_class, msg_send,
     rc::Retained,
@@ -25,7 +28,7 @@ use objc2_screen_capture_kit::{
 };
 
 use crate::{
-    error::CaptureError,
+    error::failure,
     sample::Sample,
     system::{media_time, now, wait},
 };
@@ -50,11 +53,13 @@ pub(crate) enum Role {
 }
 
 /// What the user wants from a running recording.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Command {
     Pause,
     Resume,
     Mute(bool),
+    /// Goes on with another microphone.
+    Use(Microphone),
     Stop,
 }
 
@@ -197,7 +202,7 @@ define_class!(
         #[unsafe(method(stream:didStopWithError:))]
         fn ended(&self, _stream: &SCStream, error: &NSError) {
             let Target { inbox, role } = self.ivars();
-            inbox.send(Message::Ended(*role, CaptureError::new("recording", error)));
+            inbox.send(Message::Ended(*role, failure("recording", error)));
         }
 
         #[unsafe(method(streamDidBecomeInactive:))]
@@ -279,13 +284,15 @@ impl Stream {
                     Some(&queue),
                 )
             }
-            .map_err(|error| CaptureError::new("preparing the recording", &error))?;
+            .map_err(|error| failure("preparing the recording", &error))?;
             queues.push(queue);
         }
+        let asked = Instant::now();
         wait("starting the recording", PATIENCE, |done| {
             // SAFETY: the handler can be called on any thread.
             unsafe { stream.startCaptureWithCompletionHandler(Some(done)) };
         })?;
+        tracing::debug!(role = ?plan.role, waited = ?asked.elapsed(), "stream runs");
         Ok(Self { stream, configuration, _output: output, _queues: queues, running: true })
     }
 

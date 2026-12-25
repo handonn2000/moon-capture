@@ -23,5 +23,3 @@ mod stream;
 mod system;
 #[cfg(test)]
 mod testing;
-
-pub use error::CaptureError;

@@ -1,5 +1,6 @@
 //! Microphones.
 
+use mooncapture_core::recording::Device;
 use objc2::rc::Retained;
 use objc2_av_foundation::{
     AVCaptureDevice, AVCaptureDeviceDiscoverySession, AVCaptureDevicePosition,
@@ -8,15 +9,6 @@ use objc2_av_foundation::{
 use objc2_foundation::NSArray;
 
 use crate::permission::sound;
-
-/// A microphone that is connected.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Device {
-    /// Identifier that stays the same when the device is connected again.
-    pub id: String,
-    /// Name in the language of the user.
-    pub name: String,
-}
 
 /// All microphones that are connected.
 #[must_use]

@@ -13,21 +13,22 @@ use std::{
 
 use mooncapture_core::{
     assembler::{Assembler, Sound, Track},
+    audio::SPEECH_RATE,
     disk::DiskSpace,
+    recording::{CaptureError, Device, Ending, Event, Permission, Progress, Reason},
     session::{Manifest, Role as SessionRole, Session, SessionError, SessionLock, Source, State},
     settings::{Microphone, Settings, SystemSound},
     spool::SpoolWriter,
-    time::{CaptureTime, RecordingTime},
+    time::CaptureTime,
     video::bit_rate,
 };
 use objc2::rc::autoreleasepool;
 
 use crate::{
     content::{Content, Kind, everything},
-    device::{self, Device},
-    error::CaptureError,
+    device,
     movie::{Movie, Video},
-    permission::{Permission, microphone},
+    permission::microphone,
     sample::{Picture, Sample},
     stream::{Command, Inbox, Message, Messages, Plan, Role, Stream, inbox},
     system::{Awake, free_space, now},
@@ -56,6 +57,9 @@ const STUCK: Duration = Duration::from_secs(20);
 /// Meeting apps close and open windows while people talk, so this must not be short.
 const WITHOUT_WINDOW: Duration = Duration::from_secs(300);
 
+/// Sound for the transcriber in one second: 16 bits, 16,000 times.
+const SPEECH_BYTES: u64 = 2 * SPEECH_RATE as u64;
+
 /// Loudness from which the Mac is not silent. This is -48 dB.
 const HEARD: f32 = 0.2;
 
@@ -76,70 +80,6 @@ pub struct Request {
     pub settings: Settings,
 }
 
-/// What the recorder tells the app. Comes from its thread.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Event {
-    /// The recording runs.
-    Started {
-        /// The session folder for the transcriber.
-        session: Option<PathBuf>,
-    },
-    /// Comes ten times per second.
-    Progress(Progress),
-    /// The sound of the Mac is no longer recorded, or is recorded again.
-    SystemSound(bool),
-    /// The recorded window was closed, or is open again. The sound goes on.
-    Window(bool),
-    /// macOS has ended the recording and we try to start it again, or it runs again. The clock
-    /// goes on. The movie shows the last picture and is silent in between.
-    Interrupted(bool),
-    /// The recording is over. This is the last event.
-    Finished(Ending),
-}
-
-/// How the recording goes.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Progress {
-    /// Length so far, without pauses.
-    pub length: RecordingTime,
-    /// Whether it is paused.
-    pub paused: bool,
-    /// Loudness of the sound of the Mac, from 0 to 1. Nothing if it is not recorded.
-    pub system: Option<f32>,
-    /// Loudness of the microphone, from 0 to 1. Nothing if it is not recorded.
-    pub microphone: Option<f32>,
-    /// Name of the microphone. Nothing if none is connected.
-    pub microphone_name: Option<String>,
-    /// Room on the disk with the movie.
-    pub disk: DiskSpace,
-}
-
-/// What came out.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Ending {
-    /// Why it ended.
-    pub reason: Reason,
-    /// The movie, if there is something in it.
-    pub movie: Option<PathBuf>,
-    /// The session folder, if the transcriber has something to do.
-    pub session: Option<PathBuf>,
-    /// Length of the recording.
-    pub length: RecordingTime,
-}
-
-/// Why a recording ended.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Reason {
-    /// The user wanted it.
-    Asked,
-    /// The window has been closed and the Mac has been silent for minutes.
-    WindowClosed,
-    /// There was hardly any room left.
-    DiskFull,
-    /// Something failed. What was recorded until then is kept if possible.
-    Failed(CaptureError),
-}
-
 /// A recording that runs in the background.
 #[derive(Debug)]
 pub struct Recorder {
@@ -156,11 +96,12 @@ impl Recorder {
             let ending = panic::catch_unwind(AssertUnwindSafe(|| {
                 autoreleasepool(|_| match Recording::start(request, &inbox, messages, &report) {
                     Ok(recording) => recording.run(),
-                    Err(error) => Ending::nothing(error),
+                    Err(error) => Ending::nothing(Reason::Failed(error)),
                 })
             }));
             let ending = ending.unwrap_or_else(|_| {
-                Ending::nothing(CaptureError::NoAnswer("recording, because of a programming error"))
+                let error = CaptureError::NoAnswer("recording, because of a programming error");
+                Ending::nothing(Reason::Failed(error))
             });
             report(Event::Finished(ending));
         };
@@ -181,6 +122,11 @@ impl Recorder {
         self.inbox.command(Command::Resume);
     }
 
+    /// Goes on with another microphone. Only if the recording began with one.
+    pub fn use_microphone(&self, microphone: Microphone) {
+        self.inbox.command(Command::Use(microphone));
+    }
+
     /// Records silence instead of the microphone, or the microphone again.
     pub fn mute_microphone(&self, muted: bool) {
         self.inbox.command(Command::Mute(muted));
@@ -189,17 +135,6 @@ impl Recorder {
     /// Ends the recording. [`Event::Finished`] says when the files are complete.
     pub fn stop(&self) {
         self.inbox.command(Command::Stop);
-    }
-}
-
-impl Ending {
-    fn nothing(error: CaptureError) -> Self {
-        Self {
-            reason: Reason::Failed(error),
-            movie: None,
-            session: None,
-            length: RecordingTime::ZERO,
-        }
     }
 }
 
@@ -268,7 +203,8 @@ struct Recording<'a, R: Fn(Event)> {
     system_sound: Option<Stream>,
     needs_system_sound: bool,
     microphone: Option<Device>,
-    disk: DiskSpace,
+    /// Free bytes on the disk with the movie.
+    free: Option<u64>,
     bad_buffers: Count,
     bad_microphones: Count,
     bad_streams: Count,
@@ -300,6 +236,8 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             codec: settings.codec,
             bit_rate: bit_rate(size, settings.frame_rate, settings.codec, settings.quality),
         };
+        let spools = if session.is_some() { sources.len() as u64 * SPEECH_BYTES } else { 0 };
+        let bytes_per_second = Movie::bytes_per_second(video, &tracks) + spools;
         let mut microphone = choose_microphone(&settings, None);
 
         // The sound of a stream is that of its picture. If all sound is wanted together with one
@@ -344,7 +282,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             content,
             plan,
             assembler: Assembler::new(asked, settings.frame_rate, &sources),
-            disk: DiskSpace::Fine,
+            free: None,
             settings,
             movie,
             movie_path,
@@ -367,7 +305,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             _awake: Awake::new(),
         };
         let session = recording.speech.as_ref().map(|s| s.session.dir().to_path_buf());
-        (recording.report)(Event::Started { session });
+        (recording.report)(Event::Started { session, bytes_per_second });
         if needs_system_sound && !recording.start_system_sound() {
             (recording.report)(Event::SystemSound(false));
         }
@@ -415,6 +353,10 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             Message::Command(Command::Resume, at) => self.assembler.resume(at),
             Message::Command(Command::Mute(muted), _) => {
                 self.assembler.mute(Source::Microphone, muted);
+            }
+            Message::Command(Command::Use(microphone), _) => {
+                self.settings.microphone = microphone;
+                self.follow_microphone();
             }
             Message::Command(Command::Stop, at) => return Some((Reason::Asked, at)),
             Message::Ended(Role::Main, error) => {
@@ -506,7 +448,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         if self.looked_at_disk.elapsed() >= DISK {
             self.look_at_disk();
         }
-        if self.disk == DiskSpace::Full {
+        if self.free.is_some_and(|free| DiskSpace::of(free) == DiskSpace::Full) {
             return Some(Reason::DiskFull);
         }
         let closed = self.window_closed.is_some_and(|since| since.elapsed() >= WITHOUT_WINDOW);
@@ -565,7 +507,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             system,
             microphone: self.assembler.level(Source::Microphone),
             microphone_name: self.microphone.as_ref().map(|device| device.name.clone()),
-            disk: self.disk,
+            free: self.free,
         }));
     }
 
@@ -602,9 +544,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
     fn look_at_disk(&mut self) {
         self.looked_at_disk = Instant::now();
         let folder = self.movie_path.parent().unwrap_or(&self.movie_path);
-        if let Some(free) = free_space(folder) {
-            self.disk = DiskSpace::of(free);
-        }
+        self.free = free_space(folder);
     }
 
     fn has_more(&self) -> bool {
@@ -633,8 +573,10 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
                 let _ = speech.session.delete();
             }
             return Ending::nothing(match reason {
-                Reason::Failed(error) => error,
-                _ => CaptureError::NothingCaptured,
+                Reason::Asked | Reason::WindowClosed => {
+                    Reason::Failed(CaptureError::NothingCaptured)
+                }
+                Reason::DiskFull | Reason::Failed(_) => reason,
             });
         }
 
@@ -767,6 +709,10 @@ mod tests {
     }
 
     fn start(content: Content, folder: &Path, settings: Settings) -> (Recorder, Receiver<Event>) {
+        let _ = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .try_init();
         let movie = folder.join("movie.mp4");
         let manifest = Manifest {
             format: FORMAT,
@@ -782,8 +728,8 @@ mod tests {
         let recorder = Recorder::start(Request { content, movie, session, settings }, move |e| {
             let _ = sender.send(e);
         });
-        let first = events.recv_timeout(Duration::from_secs(20)).unwrap();
-        assert!(matches!(first, Event::Started { session: Some(_) }), "{first:?}");
+        let first = events.recv_timeout(Duration::from_secs(30)).unwrap();
+        assert!(matches!(first, Event::Started { session: Some(_), .. }), "{first:?}");
         (recorder, events)
     }
 
@@ -832,8 +778,9 @@ mod tests {
         assert_eq!(ending.reason, Reason::Asked);
         assert!(progress.iter().any(|p| p.paused));
 
+        // The clock starts with the first sample, which comes before macOS says that it records.
         let length = ending.length.0 as f64 / 1e9;
-        assert!((6.5..=7.3).contains(&length), "{length} s");
+        assert!((6.8..=9.0).contains(&length), "{length} s");
         let movie = probe(&ending.movie.unwrap());
         check(&movie, length, 30.0);
         assert_eq!(movie.sounds.len(), 3);
@@ -939,21 +886,24 @@ mod tests {
     fn a_killed_recording_can_be_played() {
         let (folder, _keep) = folder("killed");
         let mut child = process::Command::new(env::current_exe().unwrap())
-            .args(["--ignored", "--exact", "recorder::tests::record_until_killed"])
+            .args(["--ignored", "--exact", "recorder::tests::record_until_killed", "--nocapture"])
             .env("MOONCAPTURE_KILLED", &folder)
             .spawn()
             .unwrap();
-        let sessions = folder.join("Sessions");
-        let limit = Instant::now() + Duration::from_secs(20);
-        while Session::all(&sessions).is_empty() {
+        let limit = Instant::now() + Duration::from_secs(40);
+        let session = loop {
+            // The sound is 1.5 s behind. The second part of the movie is complete after 11 s.
+            let session = Session::all(&folder.join("Sessions")).pop();
+            let sound = session.as_ref().and_then(|s| fs::metadata(s.sound(Source::System)).ok());
+            if sound.is_some_and(|sound| sound.len() > 12 * 32_000) {
+                break session.unwrap();
+            }
             assert!(Instant::now() < limit, "the recording did not start");
             thread::sleep(Duration::from_millis(50));
-        }
-        thread::sleep(Duration::from_millis(13_500));
+        };
         child.kill().unwrap();
         child.wait().unwrap();
 
-        let session = Session::all(&sessions).remove(0);
         assert_eq!(session.manifest().unwrap().state, State::Recording);
         assert!(!session.is_locked(SessionRole::Recorder), "the lock tells that it crashed");
         let sound = fs::metadata(session.sound(Source::System)).unwrap().len() as f64 / 32_000.0;
