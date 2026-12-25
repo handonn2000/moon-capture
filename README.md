@@ -1,69 +1,160 @@
+<div align="center">
+
+<img src="docs/images/icon.png" width="112" alt="">
+
 # MoonCapture
 
-A macOS menu-bar app that records any screen, window or app with the sound of the
-meeting and your microphone, and writes a transcript on the same Mac. Made for
-Vietnamese meetings with English words in them. Nothing is uploaded.
+**Record any meeting on your Mac. Get the transcript when it ends. Nothing leaves your machine.**
 
-**State: in development.** See the [plan](docs/plan.md) for what is done and what comes next.
+[![CI](https://github.com/handonn2000/moon-capture/actions/workflows/ci.yml/badge.svg)](https://github.com/handonn2000/moon-capture/actions/workflows/ci.yml)
+![macOS 15.2 or newer](https://img.shields.io/badge/macOS-15.2%2B-black?logo=apple)
+![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-black)
+[![MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 
-## How it works
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/panel-dark.png">
+  <img src="docs/images/panel-light.png" width="840"
+    alt="The panel in the menu bar: ready, recording, and with a finished transcript">
+</picture>
 
-- The recorder saves picture and sound to an MP4 file. Pieces are written every ten
-  seconds, so a crash does not lose the meeting.
-- A second program, `mooncapture-transcriber`, listens to the same sound at low priority
-  and writes the transcript while the meeting runs.
-- After "Stop" you find `meeting.mp4`, `meeting.srt` and `meeting.md` next to each other.
+<sub>The app on macOS 27, with sample recordings</sub>
+
+</div>
+
+MoonCapture lives in the menu bar. It records Zoom, Google Meet, Teams or anything else on your
+screen, with both sides of the conversation, and writes down who said what. It is made for
+Vietnamese meetings full of English words, the kind that most tools get wrong. No account, no
+subscription, no bot that joins your call.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/handonn2000/moon-capture/main/install.sh | sh
+```
+
+## What you get
+
+After "Stop and Save", three files lie next to each other: the movie (`.mp4`), subtitles for it
+(`.srt`) and a text to read and search (`.md`). For example:
+
+> **00:00:03 Người khác:** Chào mọi người, hôm nay mình review lại roadmap quý một nhé.
+>
+> **00:00:09 Tôi:** Dạ, em share màn hình luôn. Phần backend đã deploy lên staging rồi ạ.
+
+## Features
+
+**Private by design**
+- Speech is recognised on your Mac, and also works offline. The only download is the speech model
+- The app itself has no network code at all
+
+**A transcript that knows who is talking**
+- "Me" and "Others" are kept apart, because your microphone has a track of its own
+- Vietnamese with English words mixed in, or English
+- The echo of your loudspeakers is removed from the text
+- Your own list of names and terms that are often heard wrong
+- It is written while the meeting runs, so you hardly wait at the end
+
+**Recording that you can rely on**
+- One window, one app or the whole screen. The sound of all apps, of one app, or none
+- Pause, mute yourself and change the microphone while it records
+- Up to 60 pictures per second, HEVC or H.264, Full HD up to the full size of the screen
+- If the app is killed, the movie still plays, up to the last ten seconds. The transcript is
+  finished at the next start
+- Warns you when the disk gets full, and saves in time
+
+**At home on the Mac**
+- A small native app, written in Rust with AppKit, with Liquid Glass on macOS 26 and newer
+- In English and Vietnamese, light and dark
+
+## Measured, not promised
+
+| | Compact model (default) | Accurate model |
+|---|---|---|
+| Download | 557 MB | 1.4 GB |
+| Memory for the transcript | about 0.6 GB | about 1.6 GB |
+| Wrong words in clear Vietnamese speech: news, talks, interviews | 2.0 % | 1.3 % |
+| English words and names that are right in it | 81 % | 89 % |
+
+Both models heard the same 42 minutes. In interviews with people from all 63 provinces, the compact
+model gets 10 % of the words wrong: 8 % in the South, 9 % in the North and 14 % in the Centre. The
+[plan](docs/plan.md#6-implementation-phases) has all numbers and how they were measured.
 
 ## Install
 
-Get the `.dmg` from the [releases](https://github.com/handonn2000/moon-capture/releases), open it
-and drag MoonCapture to Applications. Apple has not checked the app, because that needs a paid
-developer account, so macOS refuses to open it the first time. Then go to System Settings >
-Privacy & Security and choose "Open Anyway" next to MoonCapture.
+You need a Mac with Apple Silicon and macOS 15.2 or newer.
 
-If there is no release yet, or to change the app, build it on a Mac. That needs
-[Rust](https://rustup.rs), CMake (`brew install cmake`) and Xcode's command line tools. With the
-tools of Xcode 26 or newer, the app has Liquid Glass on macOS 26.
+### With one command
 
 ```sh
-git clone https://github.com/handonn2000/moon-capture.git
-cd moon-capture
-cargo xtask bundle
-cp -R target/bundle/MoonCapture.app /Applications/
-open /Applications/MoonCapture.app
+curl -fsSL https://raw.githubusercontent.com/handonn2000/moon-capture/main/install.sh | sh
 ```
 
-The first start asks for the permission to record the screen and the microphone, and downloads
-the speech model (557 MB) once. `cargo xtask dmg` makes a disk image.
+It downloads the newest [release](https://github.com/handonn2000/moon-capture/releases), checks it,
+copies the app to Applications and opens it. It never asks for your password. The same command
+updates the app. You can [read the script](install.sh) first.
 
-After that, MoonCapture is an icon in the menu bar and nothing else. If you do not see it, because
-the menu bar is full or the camera of a MacBook is in the way, open the app again to get its panel.
+### With the disk image
+
+Get the `.dmg` from the [releases](https://github.com/handonn2000/moon-capture/releases), open it
+and drag MoonCapture to Applications. macOS refuses to open it the first time, because the app is
+not notarised by Apple, which needs a paid developer account. Then go to System Settings > Privacy
+& Security and click "Open Anyway". The command above does not lead to this question, so use it
+only if you trust this repository.
+
+### First start
+
+MoonCapture asks for the permission to record the screen and the microphone, and downloads the
+speech model once. After that it is an icon in the menu bar and nothing else. If you do not see it,
+because the menu bar is full or the camera of a MacBook is in the way, open the app again to get its
+panel.
+
+Recordings are in `Movies/MoonCapture`. To remove the app, quit it and put it into the trash, together
+with `~/Library/Application Support/MoonCapture`, which has the settings and the speech model.
+
+## Good to know
+
+This is version 0.1, and it is young.
+
+- Not tested yet: real meetings, recordings of more than ten minutes, and choosing a single window
+  or app since its last correction. "Record This Screen" is tested from the click to the transcript.
+  Try it before a meeting that matters, and
+  [tell us](https://github.com/handonn2000/moon-capture/issues) what goes wrong
+- "Others" is everybody else together. It does not tell them apart
+- Headphones give the best transcript
+- There are no live captions, summaries or keyboard shortcuts yet. See [what comes
+  next](docs/plan.md#32-later-in-this-order)
+- Ask the people in your meeting before you record them
 
 ## Transcribe a file
 
 The transcriber also works alone, for recordings of any other program:
 
 ```sh
-cargo build --release -p mooncapture-transcriber
-target/release/mooncapture-transcriber models pull
-target/release/mooncapture-transcriber file meeting.mp4
+alias transcribe=/Applications/MoonCapture.app/Contents/MacOS/mooncapture-transcriber
+transcribe models pull
+transcribe file meeting.mp4
 ```
 
 This writes `meeting.srt` and `meeting.md` next to the recording. `--help` shows the options.
 
-## Requirements
+## Build it yourself
 
-- Mac with Apple Silicon, macOS 15.2 or newer
-- 1 GB of free memory for the transcript (2 GB with the larger model)
-- The consent of the people you record
+You need [Rust](https://rustup.rs), CMake (`brew install cmake`) and Xcode's command line tools.
+With the tools of Xcode 26 or newer, the app has Liquid Glass.
 
-## Documentation
+```sh
+git clone https://github.com/handonn2000/moon-capture.git
+cd moon-capture
+cargo xtask bundle
+cp -R target/bundle/MoonCapture.app /Applications/
+```
 
 - [Implementation plan](docs/plan.md): goals, requirements, architecture, phases, testing, release
-- [Decision records](docs/adr/README.md)
-- [Release checklist](docs/manual-test.md) and [changelog](CHANGELOG.md)
-- [Third-party notices](THIRD_PARTY_NOTICES.md)
+- [Decision records](docs/adr/README.md), [release checklist](docs/manual-test.md) and
+  [changelog](CHANGELOG.md)
 
-## Licence
+## Thanks
+
+The way MoonCapture captures the screen follows
+[BetterCapture](https://github.com/jsattler/BetterCapture). The libraries and speech models that it
+is built on are in the [third-party notices](THIRD_PARTY_NOTICES.md).
 
 [MIT](LICENSE)

@@ -678,7 +678,12 @@ problem.
 2. Update `CHANGELOG.md` and the version in `Cargo.toml`, commit.
 3. Start the release workflow. It builds, signs and uploads the `.dmg` and its SHA-256 to a
    GitHub release that is still a draft.
-4. Install the draft on a clean account, then publish it. This makes the tag `vX.Y.Z`.
+4. Install the draft on a clean account, then publish it. This makes the tag `vX.Y.Z`, and
+   `install.sh` installs this version from then on.
+
+`install.sh` is for people who install with `curl`. It takes the disk image of the newest published
+release, compares the SHA-256 and copies the app. macOS does not mark files from `curl` as
+downloaded, so Gatekeeper does not ask. The README says so.
 
 Versions follow Semantic Versioning. The session folder, the settings and the journal
 have their own format number. A new version reads the old format or says clearly that

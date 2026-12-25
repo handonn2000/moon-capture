@@ -77,6 +77,14 @@ jobs:
           codesign --verify --strict --deep --verbose=2 "$RUNNER_TEMP/image/MoonCapture.app"
           "$RUNNER_TEMP/image/MoonCapture.app/Contents/MacOS/mooncapture-transcriber" --version
           hdiutil detach "$RUNNER_TEMP/image"
+      - name: Install it like the README says
+        run: |
+          cd target/bundle
+          for image in *.dmg; do shasum -a 256 "$image" > "$image.sha256"; done
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' ../../Cargo.toml | head -n 1)
+          MOONCAPTURE_VERSION=$version MOONCAPTURE_SOURCE=file://$PWD \
+            MOONCAPTURE_FOLDER=$RUNNER_TEMP/Applications sh ../../install.sh
+          "$RUNNER_TEMP/Applications/MoonCapture.app/Contents/MacOS/mooncapture-transcriber" --version
       # Replaces an earlier draft of this version. If it is published already, this fails.
       - name: Make a draft
         env:
@@ -86,7 +94,6 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           tag=v$version
           cd target/bundle
-          for image in *.dmg; do shasum -a 256 "$image" > "$image.sha256"; done
           if [ "$(gh release view "$tag" --json isDraft --jq .isDraft || true)" = true ]; then
             gh release delete "$tag" --yes
           fi
