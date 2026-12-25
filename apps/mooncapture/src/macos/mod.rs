@@ -14,6 +14,8 @@ mod log;
 mod notices;
 mod panel;
 mod program;
+#[cfg(feature = "tour")]
+mod rehearsal;
 mod rows;
 mod settings;
 mod status;
@@ -58,6 +60,8 @@ pub(crate) fn run() -> ExitCode {
         return ExitCode::FAILURE;
     }
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "started");
+    #[cfg(feature = "tour")]
+    rehearsal::begin();
     let delegate = Delegate::new(Some(folders), mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     app.run();

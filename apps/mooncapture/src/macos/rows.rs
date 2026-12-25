@@ -278,7 +278,7 @@ fn number(index: usize) -> NSInteger {
 /// A speech model: which one is used, and what is on the disk.
 fn model(width: f64, mtm: MainThreadMarker) -> Drawn<Row> {
     // The note begins below the name, which stands to the right of the circle.
-    const INDENT: f64 = 20.0;
+    const INDENT: f64 = 22.0;
     let radio = NSButton::new(mtm);
     radio.setButtonType(NSButtonType::Radio);
     let note = paragraph("", Style::Note, width - 2.0 * PADDING - 230.0, mtm);

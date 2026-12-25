@@ -592,6 +592,26 @@ impl Program {
     }
 }
 
+/// For a rehearsal, which has to see what the user sees.
+#[cfg(feature = "tour")]
+impl Program {
+    pub(super) fn app(&self) -> std::cell::Ref<'_, App> {
+        self.app.borrow()
+    }
+
+    /// The windows on the screen.
+    pub(super) fn windows(&self) -> Vec<Retained<NSWindow>> {
+        let settings = self.settings.get().map(|settings| settings.window.clone());
+        let welcome = self.welcome.get().map(|welcome| welcome.window.clone());
+        let mut all: Vec<_> = settings.into_iter().chain(welcome).collect();
+        all.retain(|window| window.isVisible());
+        if self.icon.is_open() {
+            all.extend(self.icon.windows());
+        }
+        all
+    }
+}
+
 /// Does something on the main thread after a while.
 fn later(pause: Duration, act: impl FnOnce(&'static Program) + Send + 'static) {
     let nanos = i64::try_from(pause.as_nanos()).unwrap_or(i64::MAX);

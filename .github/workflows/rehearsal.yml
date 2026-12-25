@@ -1,0 +1,76 @@
+# Uses the real app like a person would, on Macs with macOS 15 and 26: the first start, a
+# recording with a pause, its transcript, and what happens when the app ends while it records.
+# The voice of macOS is what people say. The log has pictures of what the user sees.
+name: Rehearsal
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/**
+      - crates/**
+      - xtask/**
+      - Cargo.lock
+      - .github/workflows/rehearsal.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rehearsal:
+    name: Rehearsal on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: cargo xtask bundle --tour
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/home/data/Models
+          key: models-${{ hashFiles('crates/speech/src/models/**') }}
+      - name: Prepare
+        run: |
+          programs=$PWD/target/bundle/MoonCapture.app/Contents/MacOS
+          echo "MOONCAPTURE_HOME=$RUNNER_TEMP/home" >> "$GITHUB_ENV"
+          echo "$programs" >> "$GITHUB_PATH"
+          "$programs/mooncapture-transcriber" --data-dir "$RUNNER_TEMP/home/data" models pull compact
+          say -v '?' | grep vi_
+      - name: From the first start to the transcript
+        run: MoonCapture --rehearse first-start "$RUNNER_TEMP/first" -AppleLanguages '(vi)'
+      - name: Quit while it records
+        run: |
+          MoonCapture --rehearse quit "$RUNNER_TEMP/quit" -AppleLanguages '(vi)'
+          MoonCapture --rehearse next-start "$RUNNER_TEMP/quit" -AppleLanguages '(vi)'
+      - name: Crash while it records
+        if: ${{ !cancelled() }}
+        run: |
+          ! MoonCapture --rehearse crash "$RUNNER_TEMP/crash" -AppleLanguages '(vi)'
+          MoonCapture --rehearse next-start "$RUNNER_TEMP/crash" -AppleLanguages '(vi)'
+      - name: Write the logs of the app into the log
+        if: ${{ !cancelled() }}
+        run: |
+          tail -n +1 "$MOONCAPTURE_HOME"/logs/*
+          find "$MOONCAPTURE_HOME" -not -path '*/Models/*' -type f -exec ls -l {} +
+      - name: Write the pictures into the log
+        if: ${{ !cancelled() }}
+        run: |
+          for scene in first quit crash; do
+            mkdir -p "$RUNNER_TEMP/pictures"
+            for picture in "$RUNNER_TEMP/$scene"/*.png; do
+              cp "$picture" "$RUNNER_TEMP/pictures/$scene-$(basename "$picture")"
+            done
+          done
+          .github/print-pictures.sh "$RUNNER_TEMP"/pictures/*.png

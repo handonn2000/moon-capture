@@ -128,7 +128,7 @@ fn rest(app: &NSApplication, seconds: f64) {
 }
 
 /// Takes a picture of the part of the screen with these windows.
-fn take(file: &Path, windows: &[&NSWindow], mtm: MainThreadMarker) -> bool {
+pub(super) fn take(file: &Path, windows: &[&NSWindow], mtm: MainThreadMarker) -> bool {
     let frames = windows.iter().map(|window| window.frame());
     let Some(area) = frames.reduce(|a, b| NSUnionRect(a, b)) else {
         eprintln!("{} has no window", file.display());
