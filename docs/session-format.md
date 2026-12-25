@@ -12,6 +12,7 @@ Folder: `~/Library/Application Support/MoonCapture/Sessions/<start time>/`, mode
 | `system.pcm`, `microphone.pcm` | Recorder | Sound, 16 kHz, mono, signed 16-bit little-endian, no header |
 | `system.jsonl`, `microphone.jsonl` | Transcriber | Journal: one JSON object per line |
 | `result.json` | Transcriber | Exists once the transcript is written |
+| `recorder.lock` | Recorder | Locked while the recorder works on the folder |
 | `transcriber.lock` | Transcriber | Locked while a transcriber works on the folder |
 
 ## Rules
@@ -25,6 +26,8 @@ Folder: `~/Library/Application Support/MoonCapture/Sessions/<start time>/`, mode
    as in the movie. Pauses are not in it. Silent sources are written as zeros, so both
    files have the same length when the recording stops.
 5. **Nobody waits for the other side.** The transcriber may start late, stop and start again.
+6. **A lock says who is there.** The system frees it when its process ends, also after a crash.
+   The recorder takes its lock before it starts a transcriber.
 
 ## `session.json`
 
@@ -46,9 +49,12 @@ Folder: `~/Library/Application Support/MoonCapture/Sessions/<start time>/`, mode
 }
 ```
 
+`started_at` is missing when the sound comes from an existing file.
+
 `state` becomes `"stopped"` once, after the last sound was written. The transcriber looks
-at it once per second while it has nothing to do. If the recorder is gone without having
-set it, the sound that is there counts as the whole recording.
+at it once per second while it has nothing to do. If it is still `"recording"` but nobody
+holds `recorder.lock`, the recorder crashed, and the sound that is there is the whole
+recording.
 
 `sources` with two entries means that the transcript names the speakers.
 
@@ -77,3 +83,23 @@ order of time, and everything before the latest `to` is finished.
 ```
 
 The recorder deletes the folder when it has seen this file. Without speech, `files` is empty.
+
+## Events of the transcriber
+
+The app starts `mooncapture-transcriber --json session <folder>` and reads one JSON object per
+line from its standard output (`crates/core/src/event.rs`). These lines are for display only.
+What counts is in the folder.
+
+```json
+{"event":"progress","done_ms":1204000,"total_ms":1210000}
+{"event":"finished","format":1,"files":["….srt","….md"],"words":9213,"echo_words":41,"skipped_segments":0}
+{"event":"failed","reason":"model_missing","message":"…"}
+```
+
+| Exit code | `reason` | What the app does |
+|---|---|---|
+| 0 | | Reads `result.json`, deletes the folder |
+| 1, or killed | `other` | Starts it again, up to five times |
+| 3 | `model_missing` | Waits until the model is downloaded |
+| 4 | `busy` | Another transcriber is at work. Looks again later |
+| 5 | `offline` | Only for `models pull`: says so, and goes on later |

@@ -42,11 +42,29 @@ impl Source {
     }
 }
 
+/// The two programs that work on a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// Writes the sound and the manifest.
+    Recorder,
+    /// Writes the journals and the result.
+    Transcriber,
+}
+
+impl Role {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Recorder => "recorder",
+            Self::Transcriber => "transcriber",
+        }
+    }
+}
+
 /// Whether more sound is coming.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
-    /// The recorder is still writing, or it crashed.
+    /// The recorder is still writing. If it does not hold its lock, it crashed.
     Recording,
     /// All sound is there.
     Stopped,
@@ -59,8 +77,10 @@ pub struct Manifest {
     pub format: u32,
     /// What was recorded, such as the name of the app.
     pub title: String,
-    /// Start of the recording, in the time zone of the user.
-    pub started_at: ZonedDateTime,
+    /// Start of the recording, in the time zone of the user. Unknown for a file that somebody
+    /// else recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<ZonedDateTime>,
     /// The movie. The transcript goes next to it, with the same name.
     pub movie: PathBuf,
     /// Whether more sound is coming.
@@ -124,9 +144,9 @@ pub enum SessionError {
     /// The session is from a newer version of the program.
     #[error("the session has format {0}, this program knows format {FORMAT}")]
     Format(u32),
-    /// Another transcriber works on the session.
-    #[error("another transcriber works on this session")]
-    Busy,
+    /// Another process works on the session in the same role.
+    #[error("another {} works on this session", .0.name())]
+    Busy(Role),
 }
 
 /// A session folder.
@@ -135,20 +155,23 @@ pub struct Session {
     dir: PathBuf,
 }
 
-/// Keeps other transcribers away from a session until it is dropped or the process ends.
+/// Keeps other processes with the same role away from a session, until it is dropped or the
+/// process ends in any way.
 #[derive(Debug)]
 pub struct SessionLock {
     _file: File,
 }
 
 impl Session {
-    /// Creates a new folder inside `root`, named after the start of the recording.
+    /// Creates a new folder inside `root`, named after the start of the recording, or after
+    /// the current time if that is unknown.
     ///
     /// # Errors
     ///
     /// Fails if the folder or its manifest cannot be written.
     pub fn create(root: &Path, manifest: &Manifest) -> Result<Self, SessionError> {
-        let name = manifest.started_at.strftime("%Y%m%dT%H%M%S").to_string();
+        let time = manifest.started_at.clone().unwrap_or_else(ZonedDateTime::now);
+        let name = time.strftime("%Y%m%dT%H%M%S").to_string();
         let mut dir = root.join(&name);
         let mut number = 1;
         while let Err(source) = create_private_dir(&dir) {
@@ -244,22 +267,33 @@ impl Session {
         write_json(&self.dir.join("result.json"), outcome)
     }
 
-    /// Takes the session for one transcriber.
+    /// Takes the session for one process with this role.
     ///
     /// # Errors
     ///
     /// Fails with [`SessionError::Busy`] if another one has it.
-    pub fn lock(&self) -> Result<SessionLock, SessionError> {
-        let path = self.dir.join("transcriber.lock");
+    pub fn lock(&self, role: Role) -> Result<SessionLock, SessionError> {
+        let path = self.lock_file(role);
         let file = match append_private(&path) {
             Ok(file) => file,
             Err(source) => return Err(SessionError::File { path, source }),
         };
         match file.try_lock() {
             Ok(()) => Ok(SessionLock { _file: file }),
-            Err(TryLockError::WouldBlock) => Err(SessionError::Busy),
+            Err(TryLockError::WouldBlock) => Err(SessionError::Busy(role)),
             Err(TryLockError::Error(source)) => Err(SessionError::File { path, source }),
         }
+    }
+
+    /// Whether a running process has the session in this role.
+    #[must_use]
+    pub fn is_locked(&self, role: Role) -> bool {
+        let Ok(file) = File::open(self.lock_file(role)) else { return false };
+        matches!(file.try_lock_shared(), Err(TryLockError::WouldBlock))
+    }
+
+    fn lock_file(&self, role: Role) -> PathBuf {
+        self.dir.join(role.name()).with_extension("lock")
     }
 
     /// Deletes the folder with the sound in it.
@@ -294,7 +328,7 @@ pub(crate) mod tests {
         Manifest {
             format: FORMAT,
             title: "Zoom".into(),
-            started_at: "2026-12-25T14:03:11+07:00[Asia/Ho_Chi_Minh]".parse().unwrap(),
+            started_at: Some("2026-12-25T14:03:11+07:00[Asia/Ho_Chi_Minh]".parse().unwrap()),
             movie: "/tmp/a.mp4".into(),
             state: State::Recording,
             sources: vec![Source::System, Source::Microphone],
@@ -356,12 +390,16 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_one_transcriber_at_a_time() {
+    fn only_one_process_in_each_role() {
         let root = tempfile::tempdir().unwrap();
         let s = Session::create(root.path(), &manifest()).unwrap();
-        let lock = s.lock().unwrap();
-        assert!(matches!(s.lock(), Err(SessionError::Busy)));
+        assert!(!s.is_locked(Role::Transcriber), "nobody was ever there");
+        let lock = s.lock(Role::Transcriber).unwrap();
+        assert!(matches!(s.lock(Role::Transcriber), Err(SessionError::Busy(Role::Transcriber))));
+        assert!(s.is_locked(Role::Transcriber) && !s.is_locked(Role::Recorder));
+        assert!(s.lock(Role::Recorder).is_ok(), "the other role is free");
         drop(lock);
-        assert!(s.lock().is_ok());
+        assert!(!s.is_locked(Role::Transcriber));
+        assert!(s.lock(Role::Transcriber).is_ok());
     }
 }

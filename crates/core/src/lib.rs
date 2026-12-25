@@ -5,11 +5,13 @@
 
 pub mod audio;
 pub mod disk;
+pub mod event;
 pub mod files;
 pub mod frame_grid;
 pub mod journal;
 pub mod locale;
 pub mod naming;
+pub mod paths;
 pub mod session;
 pub mod settings;
 pub mod spool;

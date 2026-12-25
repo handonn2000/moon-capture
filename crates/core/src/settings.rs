@@ -96,6 +96,15 @@ pub enum Model {
 }
 
 impl Model {
+    /// Every model, the default first.
+    pub const ALL: [Self; 2] = [Self::Compact, Self::Accurate];
+
+    /// The model with a name in the catalogue.
+    #[must_use]
+    pub fn with_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|model| model.id() == id)
+    }
+
     /// Name in the model catalogue.
     #[must_use]
     pub fn id(self) -> &'static str {
@@ -183,18 +192,22 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// Reads the settings. A missing file gives the defaults. A file that we cannot read, or
-    /// that a newer version wrote, is renamed to `….old` and the defaults are used.
+    /// Reads the settings for the app, which owns the file. A missing file gives the defaults.
+    /// A file that we cannot read, or that a newer version wrote, is renamed to `….old` and
+    /// the defaults are used.
     #[must_use]
     pub fn load(path: &Path) -> Self {
-        let Ok(content) = fs::read(path) else { return Self::default() };
-        match serde_json::from_slice::<Self>(&content) {
-            Ok(settings) if settings.format == FORMAT => settings.repaired(),
-            _ => {
-                let _ = fs::rename(path, path.with_extension("json.old"));
-                Self::default()
-            }
-        }
+        Self::read(path).unwrap_or_else(|| {
+            let _ = fs::rename(path, path.with_extension("json.old"));
+            Self::default()
+        })
+    }
+
+    /// Reads the settings and changes nothing. `None` if there are none that we can read.
+    #[must_use]
+    pub fn read(path: &Path) -> Option<Self> {
+        let settings: Self = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+        (settings.format == FORMAT).then(|| settings.repaired())
     }
 
     /// Writes the settings.
@@ -253,6 +266,8 @@ mod tests {
         let path = dir.path().join("settings.json");
         for content in [&br#"{"format":2,"codec":"av1"}"#[..], b"{oh"] {
             fs::write(&path, content).unwrap();
+            assert_eq!(Settings::read(&path), None);
+            assert!(path.exists(), "only the app may move it");
             assert_eq!(Settings::load(&path), Settings::default());
             assert!(!path.exists());
             assert_eq!(fs::read(dir.path().join("settings.json.old")).unwrap(), content);

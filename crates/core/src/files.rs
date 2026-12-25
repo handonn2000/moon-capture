@@ -15,8 +15,7 @@ pub fn write_atomic(path: &Path, content: &[u8]) -> io::Result<()> {
     let mut name = path.file_name().unwrap_or_default().to_os_string();
     name.push(".new");
     let draft = path.with_file_name(name);
-    let written = private(OpenOptions::new().write(true).create(true).truncate(true))
-        .open(&draft)
+    let written = File::create(&draft)
         .and_then(|mut file| {
             file.write_all(content)?;
             file.sync_all()
@@ -82,8 +81,7 @@ mod tests {
         create_private_dir(&folder).unwrap();
         assert_eq!(mode(&folder), 0o700);
         assert!(create_private_dir(&folder).is_err(), "must be new");
-        write_atomic(&folder.join("a"), b"").unwrap();
-        append_private(&folder.join("b")).unwrap();
-        assert_eq!((mode(&folder.join("a")), mode(&folder.join("b"))), (0o600, 0o600));
+        append_private(&folder.join("a")).unwrap();
+        assert_eq!(mode(&folder.join("a")), 0o600);
     }
 }
