@@ -1,0 +1,3 @@
+# The oldest macOS that MoonCapture runs on, for Rust and C++ code alike.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "15.2"

@@ -15,6 +15,9 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # The speech library must not be built for the processor of one machine: the cache takes it
+  # to others.
+  TRANSCRIBE_CMAKE_ARGS: -DGGML_NATIVE=OFF
 
 jobs:
   test:
@@ -24,7 +27,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-15, macos-26]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

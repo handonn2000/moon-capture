@@ -1,0 +1,42 @@
+[package]
+name = "mooncapture-speech"
+description = "From sound to text: speech detection, recognition, punctuation, models."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+default = ["engine"]
+# The native speech library. Without it the crate builds in seconds and can do everything
+# except recognise speech.
+engine = ["dep:transcribe-cpp"]
+
+[dependencies]
+blake2.workspace = true
+jiff.workspace = true
+mooncapture-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+symphonia.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+tract-onnx.workspace = true
+unicode-normalization.workspace = true
+ureq.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+transcribe-cpp = { workspace = true, optional = true, features = ["metal"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+transcribe-cpp = { workspace = true, optional = true }
+
+[dev-dependencies]
+proptest.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

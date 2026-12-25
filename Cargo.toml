@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core"]
+members = ["apps/transcriber", "crates/core", "crates/speech"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,11 +11,24 @@ repository = "https://github.com/handonn2000/moon-capture"
 publish = false
 
 [workspace.dependencies]
+mooncapture-core = { path = "crates/core" }
+mooncapture-speech = { path = "crates/speech", default-features = false }
+
+blake2 = "0.11"
+clap = { version = "4", features = ["derive"] }
 jiff = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
+symphonia = { version = "0.6", features = ["aac", "alac", "isomp4", "mp3"] }
 thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "tracing-log"] }
+# The speech runtime is young and changes between minor versions.
+transcribe-cpp = { version = "=0.6.0", default-features = false }
+tract-onnx = "0.23"
 unicode-normalization = "0.1"
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 
 proptest = "1"
 tempfile = "3"
@@ -40,6 +53,12 @@ unwrap_used = "warn"
 lto = "thin"
 strip = "debuginfo"
 
-# The resampler and the property tests are slow without optimisation.
+# Work on sound, and with it the property tests, is slow without optimisation.
 [profile.dev.package.mooncapture-core]
 opt-level = 1
+[profile.dev.package.mooncapture-speech]
+opt-level = 1
+
+# Without optimisation, the speech library needs minutes for a second of sound.
+[profile.dev.package.transcribe-cpp-sys]
+opt-level = 3

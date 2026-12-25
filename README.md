@@ -14,6 +14,19 @@ Vietnamese meetings with English words in them. Nothing is uploaded.
   and writes the transcript while the meeting runs.
 - After "Stop" you find `meeting.mp4`, `meeting.srt` and `meeting.md` next to each other.
 
+## Transcribe a file
+
+The transcriber works on its own, for recordings of any other program. It needs Rust, CMake
+and a C++ compiler to build, and downloads its model (557 MB on a Mac) once.
+
+```sh
+cargo build --release -p mooncapture-transcriber
+target/release/mooncapture-transcriber models pull
+target/release/mooncapture-transcriber file meeting.mp4
+```
+
+This writes `meeting.srt` and `meeting.md` next to the recording. `--help` shows the options.
+
 ## Requirements
 
 - Mac with Apple Silicon, macOS 15.2 or newer
