@@ -31,6 +31,9 @@ open /Applications/MoonCapture.app
 The first start asks for the permission to record the screen and the microphone, and downloads
 the speech model (557 MB) once. `cargo xtask dmg` makes a disk image.
 
+After that, MoonCapture is an icon in the menu bar and nothing else. If you do not see it, because
+the menu bar is full or the camera of a MacBook is in the way, open the app again to get its panel.
+
 ## Transcribe a file
 
 The transcriber also works alone, for recordings of any other program:

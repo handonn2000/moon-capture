@@ -71,6 +71,8 @@ rm -r ~/Library/Application\ Support/MoonCapture   # settings, history, models
 - [ ] VoiceOver reads every control of the panel and of the settings
 - [ ] The panel can be used with the keyboard: Tab, Space, Return, Escape
 - [ ] Two displays: panel and menu open where the icon was clicked
+- [ ] On a MacBook with the camera in the menu bar, fill the bar until our icon has gone. Open the
+      app again: the panel opens in the middle and says why
 
 ## 7. Three hours
 
