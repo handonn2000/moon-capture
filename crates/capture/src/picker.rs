@@ -1,10 +1,10 @@
 //! The window of macOS in which the user chooses what to record.
 
-use std::fmt;
+use std::{fmt, sync::Arc, thread};
 
 use mooncapture_core::recording::CaptureError;
 use objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, define_class, msg_send,
+    AnyThread, DefinedClass, MainThreadMarker, Message, define_class, msg_send,
     rc::Retained,
     runtime::{NSObject, NSObjectProtocol, ProtocolObject},
 };
@@ -27,7 +27,19 @@ pub enum Choice {
     Failed(CaptureError),
 }
 
-type Handler = Box<dyn Fn(Choice) + Send + Sync>;
+type Handler = Arc<dyn Fn(Choice) + Send + Sync>;
+
+/// What the user has chosen, on its way to another thread.
+struct Chosen(Retained<SCContentFilter>);
+
+// SAFETY: it only becomes a `Content`, which is `Send` for the same reason.
+unsafe impl Send for Chosen {}
+
+impl Chosen {
+    fn content(self) -> Content {
+        Content::new(&self.0)
+    }
+}
 
 define_class!(
     // SAFETY: NSObject can be subclassed freely, and this class does not implement `Drop`.
@@ -47,12 +59,16 @@ define_class!(
             filter: &SCContentFilter,
             _stream: Option<&SCStream>,
         ) {
-            use objc2::Message;
-            self.ivars()(Choice::Content(Content::new(&filter.retain())));
+            tracing::info!("something was chosen in the picker");
+            let (chosen, handler) = (Chosen(filter.retain()), self.ivars().clone());
+            // A filter asks macOS for its windows and apps. The answer does not come as long as
+            // macOS waits for the end of this method.
+            thread::spawn(move || handler(Choice::Content(chosen.content())));
         }
 
         #[unsafe(method(contentSharingPicker:didCancelForStream:))]
         fn cancelled(&self, _picker: &SCContentSharingPicker, _stream: Option<&SCStream>) {
+            tracing::info!("the picker was closed");
             self.ivars()(Choice::Nothing);
         }
 
@@ -76,7 +92,7 @@ impl Picker {
         main_thread: MainThreadMarker,
         handler: impl Fn(Choice) + Send + Sync + 'static,
     ) -> Self {
-        let observer = Observer::alloc().set_ivars(Box::new(handler) as Handler);
+        let observer = Observer::alloc().set_ivars(Arc::new(handler) as Handler);
         // SAFETY: `init` of NSObject takes nothing and gives the object back.
         let observer: Retained<Observer> = unsafe { msg_send![super(observer), init] };
         // SAFETY: we are on the main thread, and the observer is removed before it goes away.
