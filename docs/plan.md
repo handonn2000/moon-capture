@@ -1,0 +1,617 @@
+# MoonCapture: implementation plan
+
+Status: accepted for v0.1 · Last updated: 2026-12-25
+
+This is the end-to-end plan for MoonCapture. It says what we build, why it is built
+this way, in which order, and how we know that each step works. Decisions with
+alternatives have their own record in [`docs/adr`](adr/). The contract between the
+two programs is in [`docs/session-format.md`](session-format.md).
+
+Contents
+
+1. [Project overview](#1-project-overview)
+2. [Requirements](#2-requirements)
+3. [Features](#3-features)
+4. [System architecture](#4-system-architecture)
+5. [Technical design](#5-technical-design)
+6. [Implementation phases](#6-implementation-phases)
+7. [Testing](#7-testing)
+8. [Deployment](#8-deployment)
+9. [Risks](#9-risks)
+10. [Open decisions](#10-open-decisions)
+
+---
+
+## 1. Project overview
+
+### 1.1 Problem
+
+Online meetings happen in many apps: Zoom, Google Meet in a browser, Teams, Slack.
+Each has its own recorder, often only for the host, often paid, and most send the
+audio to a server to get a transcript. Meetings in Vietnam also mix Vietnamese with
+English terms, which many transcription tools get wrong.
+
+### 1.2 Product
+
+MoonCapture is a small macOS menu-bar app that records any screen, window or app
+together with the sound of the meeting and the microphone, and writes a transcript
+of the meeting on the same Mac. Nothing is uploaded.
+
+It follows the capture design of [BetterCapture](https://github.com/jsattler/BetterCapture)
+(MIT, Swift), written again in Rust, and adds the transcript.
+
+### 1.3 Goals
+
+| # | Goal | How we measure it |
+|---|---|---|
+| G1 | A 1 to 3 hour meeting is recorded without babysitting | 3-hour soak test: no gap, sound and picture at most 50 ms apart at the end |
+| G2 | A crash or power loss does not lose the meeting | After `kill -9`, the video plays up to at most 10 s before the kill, and no finished transcript line is lost |
+| G3 | The transcript is ready when the meeting ends | At most 60 s after "Stop", for a recording of any length |
+| G4 | It runs on an ordinary Mac | Transcriber uses at most 1 GB of memory with the default model, app at most 200 MB while recording |
+| G5 | Meeting content stays on the machine | The app has no network code. The transcriber connects only to download a model that the user asked for |
+
+### 1.4 Not in scope for v0.1
+
+Live captions, meeting summaries, search across old transcripts, telling several
+remote speakers apart, HDR and ProRes, camera overlay, video editing, Windows or
+Linux capture. The transcriber and the core library do build on Linux and Windows,
+so that a later version is not blocked.
+
+---
+
+## 2. Requirements
+
+### 2.1 Functional
+
+| ID | Requirement | Priority |
+|---|---|---|
+| F1 | Choose a display, a window or an app with the macOS picker, then record it | Must |
+| F2 | Pause, resume and stop from the menu bar | Must |
+| F3 | Record system sound and microphone, each on its own audio track | Must |
+| F4 | The first audio track is a mix of both, so that every player plays both sides | Must |
+| F5 | Choose which sound to record: everything the Mac plays, only the chosen app, or none | Must |
+| F6 | Choose the microphone. Follow the system default when it changes, for example when a headset is plugged in | Must |
+| F7 | Write the transcript while recording, next to the video, as `.srt` and `.md` | Must |
+| F8 | Label who speaks: the microphone is "Me", system sound is "Others" | Must |
+| F9 | Transcribe Vietnamese that contains English words | Must |
+| F10 | Download, verify and remove speech models. Continue a broken download | Must |
+| F11 | Finish recordings and transcripts that a crash interrupted, at the next start | Must |
+| F12 | Transcribe an existing audio or video file from the command line | Should |
+| F13 | Replace words that the model often gets wrong with the user's own spelling | Should |
+| F14 | English and Vietnamese interface, following the system language | Should |
+| F15 | Warn when disk space runs low, and stop safely before the disk is full | Should |
+| F16 | Show the sound level of both sources, so that a wrong microphone is noticed early | Should |
+
+### 2.2 Non-functional
+
+| ID | Requirement | Target |
+|---|---|---|
+| N1 | Length of one recording | 3 hours tested, no designed limit |
+| N2 | Sound and picture in sync | Error of any audio sample at most 20 ms against the capture clock, at any length |
+| N3 | Crash safety | See G2 |
+| N4 | Memory | App: 200 MB while recording. Transcriber: 1 GB with the default model, 2 GB with the large one. Neither grows with the length of the recording |
+| N5 | Processor | Transcriber at most 15 % of the time busy while recording two tracks, at low priority |
+| N6 | Disk | 1080p, 30 fps, HEVC: about 1.5 GB per hour. Temporary audio for the transcript: 115 MB per hour and track, deleted when the transcript is written |
+| N7 | Accuracy | Not worse than the measured baseline in [ADR 4](adr/0004-speech-model-and-runtime.md) |
+| N8 | Privacy | See G5. Temporary files are readable by the user only |
+| N9 | Platform | macOS 15.2 or newer, Apple Silicon. See [ADR 2](adr/0002-screencapturekit-and-avassetwriter.md) |
+| N10 | Accessibility | Every function is reachable from a native menu, so VoiceOver and the keyboard work |
+
+### 2.3 Constraints and assumptions
+
+- Language: Rust, stable toolchain, pinned in `rust-toolchain.toml`.
+- Recording needs two macOS permissions: Screen & System Audio Recording, and Microphone.
+- People in the meeting must agree to be recorded. The app reminds the user in the
+  README, and does not try to hide that it records.
+- Headphones give the best result. With loudspeakers the microphone also hears the
+  other side. Section 5.8 describes how the transcript handles this.
+
+---
+
+## 3. Features
+
+### 3.1 v0.1
+
+**Record**
+- "Record…" opens the macOS picker. Recording starts as soon as something is chosen.
+- "Record This Screen" starts at once with the main display.
+- While recording, the menu bar shows a red dot and the elapsed time. The menu has
+  Pause or Resume, Stop, and the level of both sound sources.
+- The Mac does not go to sleep while recording.
+
+**Sound**
+- System sound: everything, only the chosen app, or off. "Only the chosen app" uses
+  the app of the chosen window. For a browser this means all of its tabs.
+- Microphone: system default, a fixed device, or off.
+
+**Video**
+- Size: Full HD (longest side 1920), 2560, or the full resolution of the screen.
+- 30 or 60 frames per second. HEVC (small) or H.264 (plays everywhere).
+- MP4 file, named after the time and the recorded app, in `~/Movies/MoonCapture`
+  or another folder.
+
+**Transcript**
+- On or off. Two models: "Compact" (557 MB with its helpers, default) and "Accurate" (1.4 GB,
+  for Macs with 16 GB of memory or more).
+- `.srt` with short subtitles. `.md` with a heading every ten minutes, the speaker
+  and the time of each paragraph.
+- A replacement list for names and terms.
+- Progress in the menu, and a notification when the transcript is ready.
+
+**Command line**
+- `mooncapture-transcriber file meeting.mp4` writes a transcript of any recording.
+- `mooncapture-transcriber models list | pull | verify | remove`.
+
+### 3.2 Later, in this order
+
+1. Global keyboard shortcut for start, pause and stop.
+2. Audio-only recording (`.m4a`).
+3. Search in old transcripts.
+4. Telling remote speakers apart.
+5. Live captions.
+6. Meeting summary with a model on the same machine.
+
+---
+
+## 4. System architecture
+
+### 4.1 Two programs and a folder
+
+```mermaid
+flowchart LR
+  subgraph mac["macOS"]
+    SCK["ScreenCaptureKit<br/>picture, system sound, microphone"]
+    AVF["AVAssetWriter<br/>HEVC / AAC"]
+  end
+  subgraph app["MoonCapture.app (menu bar)"]
+    UI["Menu and state"]
+    REC["Recorder thread"]
+  end
+  subgraph disk["Disk"]
+    MOV[("video.mp4")]
+    SES[("Session folder<br/>16 kHz audio, session.json, journal")]
+    OUT[("video.srt<br/>video.md")]
+  end
+  subgraph helper["mooncapture-transcriber (low priority)"]
+    VAD["Speech detection"]
+    ASR["Speech recognition"]
+    TXT["Punctuation, speakers, export"]
+  end
+  UI -- commands --> REC
+  SCK -- sample buffers --> REC
+  REC --> AVF --> MOV
+  REC -- append --> SES
+  SES -- read --> VAD --> ASR -- journal --> SES
+  SES --> TXT --> OUT
+  UI -- starts --> helper
+  helper -- progress on stdout --> UI
+```
+
+The recorder must never miss a frame. Speech recognition is heavy native code that
+may use the GPU and may crash. They are therefore separate processes that share only
+a folder ([ADR 3](adr/0003-separate-transcriber-process.md)). Either side can stop
+and start again without the other noticing.
+
+### 4.2 Components
+
+| Crate | Kind | Role | Depends on |
+|---|---|---|---|
+| `mooncapture-core` | library, any OS | Rules without side effects: time line, frame grid, audio alignment, session folder, journal, transcript assembly, settings, menu model | nothing of ours |
+| `mooncapture-speech` | library, any OS | Speech detection, segmenting, recognition, punctuation, models | core |
+| `mooncapture-transcriber` | program, any OS | Command line around `speech` | core, speech |
+| `mooncapture-capture` | library, macOS | ScreenCaptureKit and AVAssetWriter behind a small Rust interface | core |
+| `mooncapture` | program, macOS | Menu-bar app | core, capture |
+| `xtask` | dev tool | Builds the `.app`, signs it, makes the `.dmg` | none |
+
+Rules that keep it that way:
+
+- `core` has no platform code, no network and no global state. Everything that can be
+  decided without macOS is decided there, because that is what we can test everywhere.
+- The app does not link the speech libraries. The transcriber does not link macOS UI.
+- `unsafe` is forbidden in every crate except `capture` and the app, where calls into
+  Apple's frameworks need it.
+
+### 4.3 Life of a recording
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant App
+  participant Recorder as Recorder thread
+  participant Disk as Session folder
+  participant T as Transcriber
+  User->>App: Record…, choose a window
+  App->>Recorder: start
+  Recorder->>Disk: session.json (recording)
+  App->>T: start, low priority
+  loop while recording
+    Recorder->>Disk: append audio
+    T->>Disk: read audio, append finished segments to the journal
+    T-->>App: progress
+  end
+  User->>App: Stop
+  Recorder->>Recorder: fill picture and sound to the same end, close the MP4
+  Recorder->>Disk: session.json (stopped, duration)
+  T->>Disk: last segments
+  T->>T: punctuation, speakers, export .srt and .md
+  T-->>App: finished
+  App->>Disk: delete the session folder
+  App->>User: "Transcript ready"
+```
+
+---
+
+## 5. Technical design
+
+### 5.1 One clock
+
+ScreenCaptureKit stamps every picture and sound buffer with the host clock. The
+`Timeline` turns this into recording time, in nanoseconds:
+
+`recording time = capture time − first sample − time spent paused`
+
+Samples captured during a pause are dropped. Everything that follows, both the video
+and the transcript, uses recording time only. A transcript line at 00:42:10 is
+therefore at 00:42:10 in the video, whatever was paused.
+
+### 5.2 Picture: a constant frame rate
+
+macOS delivers a frame only when something changes. Slides stay still for minutes,
+and a file without frames confuses players and starves the writer. `FrameGrid` gives
+every frame a slot on a fixed grid (30 or 60 per second), repeats the last frame for
+empty slots and drops a second frame for the same slot. The recorder moves the grid
+along four times per second, so a still screen is filled as time passes, not at the
+end. On stop, the grid is filled up to the moment of the stop.
+
+At most two frames are held in memory. When the encoder is slow, frames are repeated
+rather than queued.
+
+### 5.3 Sound: one path for file and transcript
+
+Every buffer goes through the same steps, written in Rust and tested without a Mac
+([ADR 5](adr/0005-audio-pipeline-and-tracks.md)):
+
+1. **Decode** any PCM layout that macOS may deliver to 32-bit float: 16, 24 or 32-bit
+   integer, 16 bits in a 32-bit container, float, interleaved or not. The byte count
+   is checked against the declared format. USB and Bluetooth headsets are known to
+   deliver unusual layouts here.
+2. **Align** to recording time. A gap over 20 ms is filled with silence, an overlap
+   over 20 ms is cut. Device clocks drift against the host clock (50 ppm is half a
+   second in three hours), so this happens on every buffer, not only at the start.
+3. **Resample** to 48 kHz. When the microphone changes from 48 kHz to a 24 kHz
+   headset, the track goes on without a break.
+4. **Fan out**: AAC track in the file, mix, level meter, and a 16 kHz mono copy for
+   the transcriber.
+
+A source that delivers nothing, such as a microphone that was unplugged, is filled
+with silence up to 1.5 s before the present. All tracks therefore always have the
+same length.
+
+### 5.4 File
+
+| Track | Content | Format |
+|---|---|---|
+| Video | Screen, window or app | HEVC or H.264, constant frame rate, key frame every 4 s |
+| Audio 1, enabled | Mix of system sound and microphone | AAC, stereo, 48 kHz, 160 kbit/s |
+| Audio 2, disabled | System sound | AAC, stereo, 48 kHz, 128 kbit/s |
+| Audio 3, disabled | Microphone | AAC, mono, 48 kHz, 96 kbit/s |
+
+With only one sound source there is only one audio track. "Disabled" is a flag in the
+file: players do not play the track by default, editors show it.
+
+The writer closes a movie fragment after 1 s and then every 10 s. What is on disk can
+be played even if the app is killed.
+
+Average bit rate = width × height × frames per second × bits per pixel, with 0.045
+for HEVC and 0.08 for H.264, and twice that for "High" quality. Full HD at 30 fps in
+HEVC gives about 3 Mbit/s.
+
+### 5.5 Capture sources
+
+- One `SCStream` with the content that the user picked: picture and microphone, and
+  system sound if the picked content is a display or only the chosen app is wanted.
+- If a window or app is picked but all system sound is wanted, a second `SCStream`
+  records the sound of the whole Mac with a 2×2 pixel picture that is thrown away.
+  Audio in ScreenCaptureKit is scoped by the picture filter, so one stream cannot do
+  both. This is BetterCapture's approach.
+- MoonCapture's own sounds are excluded.
+- When the default microphone changes, the running stream is switched to the new
+  device with `updateConfiguration`. macOS does not do this by itself.
+
+### 5.6 Recorder thread
+
+One thread owns the writer, the time line, the grid and the audio lanes. Capture
+callbacks only retain the buffer and send it through a bounded channel. There are no
+locks around the writer, and pause, resume and stop are messages in the same channel,
+so their order against the samples is defined.
+
+A timer in the same loop advances the grid, fills silent sources, checks the default
+microphone every 2 s and free disk space every 10 s.
+
+### 5.7 Transcriber
+
+```mermaid
+flowchart LR
+  P["16 kHz audio<br/>1 s at a time"] --> V["Silero VAD<br/>speech or not, every 32 ms"]
+  V --> C["Segmenter<br/>at most 15 s, cut at pauses"]
+  C --> R["Cohere Transcribe 2<br/>words with times"]
+  R --> J[("Journal<br/>one line per segment")]
+  J --> U["CunCAPU<br/>punctuation"]
+  U --> D["Replacement list"]
+  D --> E["Remove echo"]
+  E --> M["Merge both tracks"]
+  M --> X[".srt and .md"]
+```
+
+- **Constant memory.** Audio is read a second at a time and dropped once its segment
+  is recognised. A backlog stays on disk.
+- **Segments** end at pauses of at least 350 ms. Speech without a pause is cut at the
+  quietest 100 ms in the second half of 15 s. Pauses shorter than 1 s are joined, and
+  the model gets 1 s of context on both sides, without which it writes no punctuation.
+- **Two tracks, one model.** The track with the oldest waiting segment is next.
+- **Journal.** A finished segment is appended and synced to disk. After a restart the
+  transcriber drops a line that was cut short and goes on after the last segment. A
+  segment that brought the process down twice is marked and skipped.
+- **Priority.** The app starts the transcriber with `taskpolicy -c utility`, so that
+  it runs on efficiency cores when the machine is busy.
+- **End.** The transcriber finishes when `session.json` says that the recording
+  stopped, or when its standard input closes because the app is gone.
+
+### 5.8 From words to a transcript
+
+1. **Punctuation.** The speech model leaves out many sentence ends. CunCAPU adds
+   them. Marks that the speech model wrote are kept.
+2. **Replacements.** Word sequences from the user's list are replaced, ignoring case.
+   Times are kept.
+3. **Echo.** Without headphones, the microphone hears the other side. A run of
+   microphone words is dropped when the system track has the same words at the same
+   time. What the user said over it is kept.
+4. **Merge.** Sentences of both tracks are sorted by time. Neighbours of one speaker
+   become a paragraph.
+5. **Export.** Subtitles of at most 84 characters or 6 seconds. Markdown with title,
+   date, length and a heading every ten minutes.
+
+The text is never rewritten by a language model. What is in the transcript was heard.
+
+### 5.9 Models
+
+| File | Size | Licence | Use |
+|---|---|---|---|
+| Cohere Transcribe 2 Nano, Q8 | 528 MB | Apache-2.0 | "Compact", with Metal |
+| Cohere Transcribe 2 Nano, Q4 | 335 MB | Apache-2.0 | "Compact", processor only |
+| Cohere Transcribe 2, Q4 | 1.4 GB | Apache-2.0 | "Accurate" |
+| Silero VAD 6.2 | 0.9 MB | MIT | Speech detection |
+| CunCAPU max | 28 MB | CC BY-SA 4.0 | Punctuation |
+
+The catalogue in the source code has the address with a fixed revision, the size and
+the SHA-256 of every file. A download goes to a `.part` file, continues after a break
+and is renamed only when the hash is right. Models are not part of the app bundle.
+
+### 5.10 App
+
+- AppKit through the `objc2` crates ([ADR 1](adr/0001-native-appkit-in-rust.md)). No web view.
+- `core` holds the state machine (idle, choosing, starting, recording, paused,
+  stopping) and builds a plain description of the menu. The app only draws that
+  description and sends back which item was clicked. Menu logic is tested on Linux.
+- Settings are one JSON file. Unknown fields are kept out, missing ones get defaults,
+  a broken file is set aside and replaced.
+
+### 5.11 What can go wrong
+
+| Event | What happens |
+|---|---|
+| Permission missing | The app explains which switch to turn on and opens that page of System Settings |
+| Chosen window closed, display unplugged, "Stop sharing" clicked | The recording ends normally and is saved. The user is told why |
+| Second sound stream fails | The recording goes on without system sound. The user is told |
+| Microphone unplugged | Silence until another microphone is the default, then that one |
+| Less than 2 GB free | Warning. At 500 MB the recording is stopped and saved |
+| Encoder fails | The recording is stopped. The file is playable up to the last fragment |
+| App crashes | The transcriber finishes the audio on disk. At the next start the app reports the recovered recording |
+| Transcriber crashes | Started again, up to five times, and goes on after the last segment |
+| Model missing | The recording and its audio are kept. The transcript is written once the model is there |
+| Mac sleeps after the meeting | The transcriber goes on when it wakes up |
+
+### 5.12 Security and privacy
+
+- The app has no networking code. The transcriber connects to `huggingface.co` only
+  for `models pull`, over TLS, and checks the SHA-256 of every file.
+- The session folder is created with mode 0700. Its audio is deleted when the
+  transcript is written.
+- Hardened runtime, with one entitlement: audio input.
+- Logs contain times, sizes and errors, never spoken text or window titles.
+- `cargo deny` checks licences and known vulnerabilities of dependencies in CI.
+
+---
+
+## 6. Implementation phases
+
+Each phase ends with something that runs and with checks that prove it. The state is
+kept up to date here.
+
+| Phase | Content | State |
+|---|---|---|
+| 0 | Plan, repository, continuous integration | in progress |
+| 1 | Core library | not started |
+| 2 | Transcriber | not started |
+| 3 | Capture | not started |
+| 4 | Menu-bar app | not started |
+| 5 | Packaging and release | not started |
+| 6 | Real meetings, tuning | not started |
+
+### Phase 0: foundation
+
+- [ ] This plan, decision records, licence and third-party notices
+- [ ] Cargo workspace with shared lints, pinned toolchain
+- [ ] CI: format, lints, tests, licence check, type check for macOS
+
+*Done when* a push runs all checks and they pass.
+
+### Phase 1: core library
+
+- [ ] `Timeline`, `FrameGrid`
+- [ ] PCM decoding, alignment, resampler, mixer, level meter
+- [ ] Session folder: manifest, audio spool, journal with repair after a crash
+- [ ] Transcript: words, sentences, replacements, echo removal, merge, `.srt`, `.md`
+- [ ] Settings, file names, video size and bit rate, state machine, menu model
+
+*Done when* unit and property tests pass on Linux, among them: three simulated hours
+with drift, gaps and pauses stay within 20 ms, and a journal cut at any byte is
+repaired.
+
+### Phase 2: transcriber
+
+- [ ] Speech detection and segmenter
+- [ ] Recogniser and punctuation behind traits, so that tests need no model
+- [ ] Live session loop, resume, skipping a poisonous segment
+- [ ] Models: catalogue, download with resume, verification
+- [ ] `file` command with audio decoding
+
+*Done when* a two-track test meeting is transcribed with the real model, a killed run
+continues without loss, and accuracy is not below the baseline.
+
+### Phase 3: capture
+
+- [ ] Permissions, picker, display filter
+- [ ] Stream with picture, system sound and microphone. Second stream for sound
+- [ ] Movie writer with fragments
+- [ ] Recorder thread, microphone follow, disk space watch
+- [ ] Test program that records without the app
+
+*Done when* a Mac records ten minutes with pause and resume, the file has the tracks
+from 5.4 with equal length, and a killed recording plays.
+
+### Phase 4: menu-bar app
+
+- [ ] Status item, menu, settings, English and Vietnamese
+- [ ] Starting, watching and restarting the transcriber
+- [ ] Recovery at start, notifications, safe quit
+
+*Done when* a meeting can be recorded from click to transcript without a terminal.
+
+### Phase 5: packaging and release
+
+- [ ] `cargo xtask bundle`: app bundle with helper, icon, `Info.plist`, signature
+- [ ] `cargo xtask dmg`
+- [ ] Release workflow for version tags
+- [ ] Release checklist
+
+*Done when* the `.dmg` from a tag installs and runs on a second Mac account.
+
+### Phase 6: real meetings
+
+- [ ] 3-hour soak test with memory, drift and disk measurements
+- [ ] Zoom, Google Meet in Chrome and Safari, Teams, with and without headphones
+- [ ] Bluetooth headset, microphone change during the recording
+- [ ] Accuracy on real two-sided meetings with regional accents
+- [ ] Tuning of echo removal and segment settings on these recordings
+
+*Done when* the goals in 1.3 are measured and met.
+
+---
+
+## 7. Testing
+
+### 7.1 Levels
+
+| Level | What | Where | When |
+|---|---|---|---|
+| Unit and property tests | All of `core`. Segmenter, journal, session loop with a fake recogniser | Linux and macOS, seconds | Every push |
+| Type check for macOS | `capture` and the app compile against the Apple bindings | Linux | Every push |
+| Model tests | Real model on a two-track recording: resume, echo, accuracy | Any machine with the models, `--ignored` | Before a release, and when `speech` changes |
+| Capture tests | Record the real screen, check tracks, duration, crash recovery | macOS with permissions | Before a release, and when `capture` changes |
+| Manual checklist | Permissions, picker, devices, meeting apps ([list](manual-test.md)) | A person at a Mac | Before a release |
+| Soak test | 3 hours | A Mac | Before a release |
+
+### 7.2 What the tests must prove
+
+- **Time:** for any order of gaps, overlaps, pauses, late buffers and rate changes,
+  every audio sample is at most 20 ms from its capture time, all tracks end together,
+  and the frame grid has no hole and no duplicate slot.
+- **Crash:** a journal, a spool or a manifest cut at any byte is read back to its last
+  complete state. Killing the transcriber at random points loses no finished segment.
+- **Text:** no word is lost or doubled between journal and export, except those that
+  echo removal reports.
+- **Resources:** memory of the transcriber does not depend on the length of the audio.
+
+### 7.3 Rules
+
+- A bug gets a failing test first, then the fix.
+- Tests do not use the network and do not sleep for more than a moment.
+- Audio of real people is never committed. Tests use synthetic sound.
+
+---
+
+## 8. Deployment
+
+### 8.1 Bundle
+
+```
+MoonCapture.app/Contents/
+  Info.plist
+  MacOS/MoonCapture
+  Helpers/mooncapture-transcriber
+  Resources/AppIcon.icns, THIRD_PARTY_NOTICES.md
+```
+
+`Info.plist` has `LSUIElement` (no Dock icon), `LSMinimumSystemVersion` 15.2 and the
+text of the permission questions.
+
+### 8.2 Signing
+
+| Stage | Signature | Effect |
+|---|---|---|
+| Development | Ad hoc, with a fixed designated requirement | Runs on the Mac that built it. macOS keeps the permissions between builds |
+| Release | Developer ID, hardened runtime, notarised | Opens on any Mac without a warning |
+
+A Developer ID needs a paid Apple Developer account. Until there is one, releases are
+signed ad hoc, and the README explains how to open them the first time. The release
+workflow signs and notarises as soon as the secrets are set, without a code change.
+
+### 8.3 Release
+
+1. All checks pass on `main`, the manual checklist is done.
+2. Update `CHANGELOG.md` and the version in `Cargo.toml`, commit, tag `vX.Y.Z`.
+3. The release workflow builds, signs and uploads the `.dmg` and its SHA-256 to a
+   GitHub release that is still a draft.
+4. Install the draft on a clean account, then publish it.
+
+Versions follow Semantic Versioning. The session folder, the settings and the journal
+have their own format number. A new version reads the old format or says clearly that
+it cannot.
+
+**Going back:** the previous `.dmg` stays available. Settings of a newer version are
+set aside, not overwritten.
+
+**Later:** a Homebrew cask, and updates from within the app.
+
+### 8.4 Continuous integration
+
+- Linux, every push: format, Clippy without warnings, tests, `cargo deny`, type check
+  for `aarch64-apple-darwin`.
+- macOS: started by hand and for version tags only, because minutes on macOS machines
+  use up the free allowance of a private repository about ten times faster.
+
+---
+
+## 9. Risks
+
+| Risk | Effect | What we do |
+|---|---|---|
+| Unusual sound formats of headsets | Noise or silence on the microphone track | Decode from the declared layout, check the byte count, show levels while recording, test with real devices |
+| Echo without headphones | Words of the other side appear under "Me" | Removal by text and time, measured in phase 6. Headphones are recommended |
+| Accuracy on accents and overlapping speech was measured on public recordings only | Transcript worse than expected | Phase 6 with real meetings. The recogniser is behind a trait and can be replaced |
+| macOS asks again for screen permission from time to time | Recording cannot start | Check before start, explain, open the right settings page |
+| A young runtime for the speech model | Bugs, breaking changes | Fixed version, separate process, journal, trait |
+| Rust bindings to AppKit are low-level | Mistakes with threads or memory | Thin layer, one owner thread per object, logic in `core`, Clippy and review on every `unsafe` |
+| CunCAPU licence is share-alike | Duties when it is passed on | It is downloaded unchanged by the user, credited in the notices, and can be turned off |
+
+---
+
+## 10. Open decisions
+
+| Decision | Default until decided |
+|---|---|
+| Licence of MoonCapture | MIT, like BetterCapture. The repository is private, so nothing is published yet |
+| Apple Developer account | None. Ad hoc signature |
+| Name and bundle identifier | MoonCapture, `io.github.handonn2000.mooncapture` |
+| Public or private repository | Private |
