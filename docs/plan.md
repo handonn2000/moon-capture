@@ -587,10 +587,10 @@ Measured on the machines of GitHub, macOS 15 and 26:
 
 - [ ] `cargo xtask bundle`: app bundle with helper, icon, `Info.plist`, signature
 - [ ] `cargo xtask dmg`
-- [ ] Release workflow for version tags
+- [ ] Release workflow
 - [ ] Release checklist
 
-*Done when* the `.dmg` from a tag installs and runs on a second Mac account.
+*Done when* the `.dmg` of a draft installs and runs on a second Mac account.
 
 ### Phase 6: real meetings
 
@@ -675,10 +675,10 @@ problem.
 ### 8.3 Release
 
 1. All checks pass on `main`, the manual checklist is done.
-2. Update `CHANGELOG.md` and the version in `Cargo.toml`, commit, tag `vX.Y.Z`.
-3. The release workflow builds, signs and uploads the `.dmg` and its SHA-256 to a
+2. Update `CHANGELOG.md` and the version in `Cargo.toml`, commit.
+3. Start the release workflow. It builds, signs and uploads the `.dmg` and its SHA-256 to a
    GitHub release that is still a draft.
-4. Install the draft on a clean account, then publish it.
+4. Install the draft on a clean account, then publish it. This makes the tag `vX.Y.Z`.
 
 Versions follow Semantic Versioning. The session folder, the settings and the journal
 have their own format number. A new version reads the old format or says clearly that
@@ -702,8 +702,7 @@ The repository is public, so GitHub's standard machines are free, the Macs inclu
   transcript. Then it quits and is killed while it records, and has to finish both recordings.
   It also takes pictures of the app in more than 20 states.
 - `Long recording`, by hand: records for as many minutes as one asks for.
-- `Release`, for version tags: builds, signs and uploads the disk image to a draft. By hand: only
-  builds the disk image, which can be downloaded from the page of the run for two weeks.
+- `Release`, by hand: builds, signs and uploads the disk image to a draft.
 
 ---
 
