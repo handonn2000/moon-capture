@@ -678,6 +678,7 @@ problem.
 2. Update `CHANGELOG.md` and the version in `Cargo.toml`, commit.
 3. Start the release workflow. It builds, signs and uploads the `.dmg` and its SHA-256 to a
    GitHub release that is still a draft.
+   Do not push changes to a workflow until it is done, because GitHub then refuses the draft.
 4. Install the draft on a clean account, then publish it. This makes the tag `vX.Y.Z`, and
    `install.sh` installs this version from then on.
 
