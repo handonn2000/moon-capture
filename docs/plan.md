@@ -81,6 +81,7 @@ so that a later version is not blocked.
 | F14 | English and Vietnamese interface, following the system language | Should |
 | F15 | Warn when disk space runs low, and stop safely before the disk is full | Should |
 | F16 | Show the sound level of both sources, so that a wrong microphone is noticed early | Should |
+| F17 | Switch the own microphone off and on while recording. Muting in the meeting app does not mute what MoonCapture hears | Must |
 
 ### 2.2 Non-functional
 
@@ -95,7 +96,7 @@ so that a later version is not blocked.
 | N7 | Accuracy | Not worse than the measured baseline in [ADR 4](adr/0004-speech-model-and-runtime.md) |
 | N8 | Privacy | See G5. Temporary files are readable by the user only |
 | N9 | Platform | macOS 15.2 or newer, Apple Silicon. See [ADR 2](adr/0002-screencapturekit-and-avassetwriter.md) |
-| N10 | Accessibility | Every function is reachable from a native menu, so VoiceOver and the keyboard work |
+| N10 | Accessibility | Only standard controls with labels, and every function also in a native menu, so VoiceOver and the keyboard work. Follows Reduce Transparency, Increase Contrast and Reduce Motion |
 
 ### 2.3 Constraints and assumptions
 
@@ -115,8 +116,10 @@ so that a later version is not blocked.
 **Record**
 - "Record…" opens the macOS picker. Recording starts as soon as something is chosen.
 - "Record This Screen" starts at once with the main display.
-- While recording, the menu bar shows a red dot and the elapsed time. The menu has
-  Pause or Resume, Stop, and the level of both sound sources.
+- While recording, the menu bar shows a red dot and the elapsed time.
+- A click on the icon opens a panel with the timer, the level of both sound sources, a
+  switch for the own microphone, Pause or Resume, and Stop. A right click opens a menu
+  with the same functions.
 - The Mac does not go to sleep while recording.
 
 **Sound**
@@ -136,7 +139,7 @@ so that a later version is not blocked.
 - `.srt` with short subtitles. `.md` with a heading every ten minutes, the speaker
   and the time of each paragraph.
 - A replacement list for names and terms.
-- Progress in the menu, and a notification when the transcript is ready.
+- Progress in the panel and the icon, and a notification when the transcript is ready.
 
 **Command line**
 - `mooncapture-transcriber file meeting.mp4` writes a transcript of any recording.
@@ -355,7 +358,7 @@ flowchart LR
 - **Priority.** The app starts the transcriber with `taskpolicy -c utility`, so that
   it runs on efficiency cores when the machine is busy.
 - **End.** The transcriber finishes when `session.json` says that the recording
-  stopped, or when its standard input closes because the app is gone.
+  stopped, or when nobody holds the lock of the recorder because the app is gone.
 
 ### 5.8 From words to a transcript
 
@@ -381,7 +384,7 @@ The text is never rewritten by a language model. What is in the transcript was h
 | Cohere Transcribe 2 Nano, Q4 | 335 MB | Apache-2.0 | "Compact", processor only |
 | Cohere Transcribe 2, Q4 | 1.4 GB | Apache-2.0 | "Accurate" |
 | Silero VAD 6.2 | 0.9 MB | MIT | Speech detection |
-| CunCAPU max | 28 MB | CC BY-SA 4.0 | Punctuation |
+| CunCAPU max 1.1.0 | 28 MB | CC BY-SA 4.0 | Punctuation |
 
 The catalogue in the source code has the address with a fixed revision, the size and
 the SHA-256 of every file. A download goes to a `.part` file, continues after a break
@@ -390,9 +393,19 @@ and is renamed only when the hash is right. Models are not part of the app bundl
 ### 5.10 App
 
 - AppKit through the `objc2` crates ([ADR 1](adr/0001-native-appkit-in-rust.md)). No web view.
+- **Looks like macOS because it is macOS.** The panel is a system popover with system
+  controls. Built with the SDK of macOS 26 or newer, they are Liquid Glass on macOS 26 and
+  newer by themselves, and frosted material on macOS 15. We draw no glass of our own and
+  put no glass on glass. Text stands on the system background, as Apple's guidelines ask.
+- **The moon tells the state.** Crescent: ready. Crescent with a red light and the time:
+  recording. A moon that fills up: the transcript is being written, by per cent. An orange
+  triangle: the user is needed. The words say it as well, never only the colour.
+- **One panel, three places.** Panel with a left click, menu with a right click, and a
+  settings window with the pages Recording, Sound, Transcript, Words and General. The first
+  start explains the two permissions and downloads the model.
 - `core` holds the state machine (idle, choosing, starting, recording, paused,
-  stopping) and builds a plain description of the menu. The app only draws that
-  description and sends back which item was clicked. Menu logic is tested on Linux.
+  stopping) and builds a plain description of the panel and the menu. The app only draws
+  that description and sends back what was clicked. This logic is tested on Linux.
 - Settings are one JSON file. Unknown fields are kept out, missing ones get defaults,
   a broken file is set aside and replaced.
 
@@ -432,7 +445,7 @@ kept up to date here.
 |---|---|---|
 | 0 | Plan, repository, continuous integration | in progress |
 | 1 | Core library | done |
-| 2 | Transcriber | not started |
+| 2 | Transcriber | in progress: accuracy check |
 | 3 | Capture | not started |
 | 4 | Menu-bar app | not started |
 | 5 | Packaging and release | not started |
@@ -460,14 +473,22 @@ repaired.
 
 ### Phase 2: transcriber
 
-- [ ] Speech detection and segmenter
-- [ ] Recogniser and punctuation behind traits, so that tests need no model
-- [ ] Live session loop, resume, skipping a poisonous segment
-- [ ] Models: catalogue, download with resume, verification
-- [ ] `file` command with audio decoding
+- [x] Speech detection and segmenter
+- [x] Recogniser and punctuation behind traits, so that tests need no model
+- [x] Live session loop, resume, skipping a poisonous segment
+- [x] Models: catalogue, download with resume, verification
+- [x] `file` command with audio decoding
 
 *Done when* a two-track test meeting is transcribed with the real model, a killed run
 continues without loss, and accuracy is not below the baseline.
+
+Measured with the "Compact" model on Linux, 4 processor threads:
+
+| Check | Result |
+|---|---|
+| Two-sided test meeting of 160 s, the microphone hears the loudspeaker at a quarter of its level | 757 words, every speaker right, 366 echo words removed, three stray words left |
+| The same meeting, killed six times at random moments | Finished after each start. 748 of 775 words are the same as without a kill, the others only differ in wording where a segment was cut. Nothing is lost |
+| MP4 of 3 minutes with the `file` command | 12.5 s |
 
 ### Phase 3: capture
 
@@ -482,8 +503,9 @@ from 5.4 with equal length, and a killed recording plays.
 
 ### Phase 4: menu-bar app
 
-- [ ] State machine and menu model in `core`, English and Vietnamese
-- [ ] Status item, menu, picker, settings
+- [ ] State machine, panel and menu model in `core`, English and Vietnamese
+- [ ] Status item, panel, menu, picker
+- [ ] Settings window, first start
 - [ ] Starting, watching and restarting the transcriber
 - [ ] Recovery at start, notifications, safe quit
 
