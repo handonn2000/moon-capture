@@ -218,7 +218,8 @@ pub(super) fn may_quit() -> NSApplicationTerminateReply {
     let mut answer = NSApplicationTerminateReply::TerminateNow;
     with(|program| {
         program.send(Event::Clicked(Action::Quit));
-        if program.quitting.get() == Quitting::No {
+        // Whoever asks a second time has to wait as well.
+        if program.quitting.get() != Quitting::Now {
             program.quitting.set(Quitting::Asked);
             answer = NSApplicationTerminateReply::TerminateLater;
         }
