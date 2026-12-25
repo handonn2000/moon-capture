@@ -15,7 +15,7 @@ use thiserror::Error;
 use crate::{
     files::{append_private, create_private_dir, write_atomic},
     locale::Locale,
-    settings::Replacement,
+    settings::{Language, Microphone, Replacement, Settings, SystemSound},
 };
 
 /// Version of the session folder that this program writes and reads.
@@ -32,6 +32,17 @@ pub enum Source {
 }
 
 impl Source {
+    /// The sources that the user wants to record.
+    #[must_use]
+    pub fn wanted(settings: &Settings) -> Vec<Self> {
+        let system = settings.system_sound != SystemSound::Off;
+        let microphone = settings.microphone != Microphone::Off;
+        [(system, Self::System), (microphone, Self::Microphone)]
+            .into_iter()
+            .filter_map(|(wanted, source)| wanted.then_some(source))
+            .collect()
+    }
+
     /// Name in file names and logs.
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -105,6 +116,21 @@ pub struct TranscriptRequest {
     /// Words to write in another way.
     #[serde(default)]
     pub replacements: Vec<Replacement>,
+}
+
+impl TranscriptRequest {
+    /// What the settings say. `locale` is the language of the interface.
+    #[must_use]
+    pub fn new(settings: &Settings, locale: Locale) -> Self {
+        Self {
+            model: settings.model.id().to_owned(),
+            language: settings.language.code().to_owned(),
+            locale,
+            // The model for punctuation knows only Vietnamese.
+            punctuation: settings.language == Language::Vi,
+            replacements: settings.replacements.clone(),
+        }
+    }
 }
 
 /// What `result.json` contains.

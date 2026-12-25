@@ -263,11 +263,13 @@ macOS delivers a frame only when something changes. Slides stay still for minute
 and a file without frames confuses players and starves the writer. `FrameGrid` gives
 every frame a slot on a fixed grid (30 or 60 per second), repeats the last frame for
 empty slots and drops a second frame for the same slot. The recorder moves the grid
-along four times per second, so a still screen is filled as time passes, not at the
+along ten times per second, so a still screen is filled as time passes, not at the
 end. On stop, the grid is filled up to the moment of the stop.
 
 At most two frames are held in memory. When the encoder is slow, frames are repeated
-rather than queued.
+rather than queued. If it is more than five seconds behind, slots are left out, and
+players show the frame before them for longer. If no frame comes in the first second,
+for example because the window is hidden, the movie begins black.
 
 ### 5.3 Sound: one path for file and transcript
 
@@ -324,12 +326,17 @@ HEVC gives about 3 Mbit/s.
 ### 5.6 Recorder thread
 
 One thread owns the writer, the time line, the grid and the audio lanes. Capture
-callbacks only retain the buffer and send it through a bounded channel. There are no
-locks around the writer, and pause, resume and stop are messages in the same channel,
-so their order against the samples is defined.
+callbacks only retain the buffer and send it through a channel, in which at most 1000
+buffers wait. There are no locks around the writer, and pause, resume and stop are
+messages in the same channel, so their order against the samples is defined.
 
-A timer in the same loop advances the grid, fills silent sources, checks the default
-microphone every 2 s and free disk space every 10 s.
+The `Assembler` in `core` is the part of the thread that decides: it takes frames and
+sound as they arrive and gives back what the writer has to store. The thread itself only
+carries data between it and macOS, so the difficult half is tested without a Mac.
+
+Ten times per second the same loop moves the grid along, fills silent sources and reports
+length and levels to the app. Every 2 s it checks the default microphone and starts
+streams again that macOS has ended. Every 10 s it checks the free disk space.
 
 ### 5.7 Transcriber
 
@@ -371,8 +378,8 @@ flowchart LR
    time. What the user said over it is kept.
 4. **Merge.** Sentences of both tracks are sorted by time. Neighbours of one speaker
    become a paragraph.
-5. **Export.** Subtitles of at most 84 characters or 6 seconds. Markdown with title,
-   date, length and a heading every ten minutes.
+5. **Export.** Subtitles of at most 84 characters and 6 seconds of speech. Markdown with
+   title, date, length and a heading every ten minutes.
 
 The text is never rewritten by a language model. What is in the transcript was heard.
 
@@ -414,9 +421,12 @@ and is renamed only when the hash is right. Models are not part of the app bundl
 | Event | What happens |
 |---|---|
 | Permission missing | The app explains which switch to turn on and opens that page of System Settings |
-| Chosen window closed, display unplugged, "Stop sharing" clicked | The recording ends normally and is saved. The user is told why |
-| Second sound stream fails | The recording goes on without system sound. The user is told |
-| Microphone unplugged | Silence until another microphone is the default, then that one |
+| "Stop sharing" clicked in the menu bar of macOS | The recording ends normally and is saved |
+| Chosen window closed | The sound goes on, because meeting apps close and open windows while people talk. The user is told. The recording ends once the Mac has also been silent for five minutes |
+| macOS ends the stream, for example because a display is unplugged or the Mac wakes up | It is started again, every 2 s for up to a minute. In between, the movie shows the last frame and is silent. After a minute the recording ends and is saved. The user is told |
+| Second sound stream fails | The recording goes on without system sound while the stream is started again every 2 s. The user is told |
+| Microphone missing, unplugged or not usable | Silence until there is one that works, then that one |
+| Nothing at all was captured | The empty files are deleted. The user is told |
 | Less than 2 GB free | Warning. At 500 MB the recording is stopped and saved |
 | Encoder fails | The recording is stopped. The file is playable up to the last fragment |
 | App crashes | The transcriber finishes the audio on disk. At the next start the app reports the recovered recording |
@@ -445,8 +455,8 @@ kept up to date here.
 |---|---|---|
 | 0 | Plan, repository, continuous integration | in progress |
 | 1 | Core library | done |
-| 2 | Transcriber | in progress: accuracy check |
-| 3 | Capture | not started |
+| 2 | Transcriber | done |
+| 3 | Capture | in progress: written, first runs on a Mac |
 | 4 | Menu-bar app | not started |
 | 5 | Packaging and release | not started |
 | 6 | Real meetings, tuning | not started |
@@ -489,14 +499,16 @@ Measured with the "Compact" model on Linux, 4 processor threads:
 | Two-sided test meeting of 160 s, the microphone hears the loudspeaker at a quarter of its level | 757 words, every speaker right, 366 echo words removed, three stray words left |
 | The same meeting, killed six times at random moments | Finished after each start. 748 of 775 words are the same as without a kill, the others only differ in wording where a segment was cut. Nothing is lost |
 | MP4 of 3 minutes with the `file` command | 12.5 s |
+| 3 hours and 7 minutes of news, talks and interviews, 19 recordings with known text | 3.46 % of the words wrong, 84.0 % of the English words and names right. ADR 4 measured 3.43 % and 84.2 % before. Took 16 minutes next to other work, at most 619 MB of memory |
 
 ### Phase 3: capture
 
-- [ ] Permissions, picker, display filter
-- [ ] Stream with picture, system sound and microphone. Second stream for sound
-- [ ] Movie writer with fragments
-- [ ] Recorder thread, microphone follow, disk space watch
-- [ ] Test program that records without the app
+- [x] Permissions, picker, display filter
+- [x] Stream with picture, system sound and microphone. Second stream for sound
+- [x] Movie writer with fragments
+- [x] Recorder thread, microphone follow, disk space watch
+- [x] Test program that records without the app (`--example record`)
+- [ ] Tests that record the screen of a real Mac pass
 
 *Done when* a Mac records ten minutes with pause and resume, the file has the tracks
 from 5.4 with equal length, and a killed recording plays.
@@ -548,8 +560,8 @@ from 5.4 with equal length, and a killed recording plays.
 ### 7.2 What the tests must prove
 
 - **Time:** for any order of gaps, overlaps, pauses, late buffers and rate changes,
-  every audio sample is at most 20 ms from its capture time, all tracks end together,
-  and the frame grid has no hole and no duplicate slot.
+  every audio sample is at most 20 ms from its capture time and all tracks end together.
+  The frame grid has no duplicate slot, and no hole while the encoder keeps up.
 - **Crash:** a journal, a spool or a manifest cut at any byte is read back to its last
   complete state. Killing the transcriber at random points loses no finished segment.
 - **Text:** no word is lost or doubled between journal and export, except those that

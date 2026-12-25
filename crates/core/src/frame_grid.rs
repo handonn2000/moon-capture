@@ -2,10 +2,14 @@
 
 use crate::time::RecordingTime;
 
+/// How far the picture may be behind, in seconds, before slots are left out.
+const LONGEST_LAG: i64 = 5;
+
 /// Gives every frame a slot on a fixed grid and repeats the last frame in empty slots.
 ///
 /// Holds at most two frames. When the writer is slow, the newest frame replaces the one that
-/// is still waiting, so the picture catches up instead of falling behind.
+/// is still waiting. When it is so slow that the picture falls more than five seconds behind,
+/// slots are left out: the frame before them is then shown for longer.
 #[derive(Debug)]
 pub struct FrameGrid<F> {
     rate: u32,
@@ -50,8 +54,12 @@ impl<F: Clone> FrameGrid<F> {
     ///
     /// Returns nothing before the first frame. The slots before it are filled with it then.
     pub fn pop(&mut self) -> Option<(i64, F)> {
-        if self.next >= self.open {
+        if !self.has_more() {
             return None;
+        }
+        let second = i64::from(self.rate);
+        if self.open - self.next > LONGEST_LAG * second {
+            self.next = self.open - second;
         }
         if self.waiting.as_ref().is_some_and(|(slot, _)| *slot <= self.next) {
             self.shown = self.waiting.take().map(|(_, frame)| frame);
@@ -62,22 +70,22 @@ impl<F: Clone> FrameGrid<F> {
         Some((slot, frame))
     }
 
+    /// Whether a frame has come yet.
+    #[must_use]
+    pub fn has_picture(&self) -> bool {
+        self.shown.is_some() || self.waiting.is_some()
+    }
+
     /// Whether slots are waiting to be written.
     #[must_use]
     pub fn has_more(&self) -> bool {
-        self.next < self.open && (self.shown.is_some() || self.waiting.is_some())
+        self.next < self.open && self.has_picture()
     }
 
     /// The end of the last slot that was written.
     #[must_use]
     pub fn end(&self) -> RecordingTime {
         RecordingTime::of_frame(self.next, self.rate)
-    }
-
-    /// The number of slots written so far.
-    #[must_use]
-    pub fn written(&self) -> i64 {
-        self.next
     }
 }
 
@@ -160,12 +168,24 @@ mod tests {
         assert_eq!(g.end(), RecordingTime::ZERO);
     }
 
+    #[test]
+    fn a_writer_that_is_far_too_slow_skips_slots() {
+        let mut g = FrameGrid::new(10);
+        g.offer(ms(0), 'a');
+        g.advance(ms(5_000));
+        assert_eq!(g.pop(), Some((0, 'a')));
+        g.offer(ms(6_000), 'b');
+        assert_eq!(g.pop(), Some((51, 'a')), "one second is left");
+        assert_eq!(drain(&mut g).last(), Some(&(60, 'b')));
+    }
+
     proptest! {
-        /// Whatever arrives and however slow the writer is: no hole, no slot twice, and the
-        /// last frame is what the recording ends with.
+        /// Whatever arrives and however slow the writer is: no slot twice, no hole while the
+        /// writer keeps up, and the last frame is what the recording ends with.
         #[test]
-        fn slots_are_gapless_and_the_last_frame_wins(
+        fn slots_go_up_and_the_last_frame_wins(
             steps in proptest::collection::vec((0_i64..400, -80_i64..80, 0_usize..6), 1..200),
+            keeps_up in any::<bool>(),
         ) {
             let mut g = FrameGrid::new(30);
             let mut now = 0;
@@ -174,12 +194,14 @@ mod tests {
                 now += wait;
                 g.offer(ms(now + jitter), id);
                 g.advance(ms(now - 200));
-                slots.extend((0..*room).map_while(|_| g.pop()));
+                let room = if keeps_up { room * 8 } else { *room };
+                slots.extend((0..room).map_while(|_| g.pop()));
             }
             g.finish(ms(now + 500));
             slots.extend(drain(&mut g));
-            for (i, (slot, _)) in slots.iter().enumerate() {
-                prop_assert_eq!(*slot, i64::try_from(i).unwrap());
+            prop_assert!(slots.windows(2).all(|w| w[0].0 < w[1].0));
+            if keeps_up {
+                prop_assert_eq!(slots.last().unwrap().0 + 1, i64::try_from(slots.len()).unwrap());
             }
             prop_assert!(slots.windows(2).all(|w| w[0].1 <= w[1].1), "frames never go back");
             prop_assert_eq!(slots.last().unwrap().1, steps.len() - 1);

@@ -49,6 +49,22 @@ pub enum Microphone {
     Off,
 }
 
+impl Microphone {
+    /// The device to record now, by its identifier: the chosen one while it is connected,
+    /// otherwise the one of the system. Nothing if there is none, or none is wanted.
+    pub fn pick<'a>(
+        &self,
+        connected: impl IntoIterator<Item = &'a str>,
+        default: Option<&'a str>,
+    ) -> Option<&'a str> {
+        match self {
+            Self::Off => None,
+            Self::Default => default,
+            Self::Device { id, .. } => connected.into_iter().find(|c| c == id).or(default),
+        }
+    }
+}
+
 /// Limit for the longest side of the picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -249,6 +265,16 @@ mod tests {
         };
         settings.save(&path).unwrap();
         assert_eq!(Settings::load(&path), settings);
+    }
+
+    #[test]
+    fn a_microphone_that_is_gone_is_replaced() {
+        let chosen = Microphone::Device { id: "usb".into(), name: "Headset".into() };
+        assert_eq!(chosen.pick(["mac", "usb"], Some("mac")), Some("usb"));
+        assert_eq!(chosen.pick(["mac"], Some("mac")), Some("mac"));
+        assert_eq!(chosen.pick([], None), None);
+        assert_eq!(Microphone::Default.pick(["mac", "usb"], Some("usb")), Some("usb"));
+        assert_eq!(Microphone::Off.pick(["mac"], Some("mac")), None);
     }
 
     #[test]

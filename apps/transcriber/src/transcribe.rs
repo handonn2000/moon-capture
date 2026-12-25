@@ -54,13 +54,14 @@ pub(crate) fn file(
     if let Some(old) = transcripts.into_iter().find(|t| t.exists() && !arguments.force) {
         return Err(Failure::Exists(old));
     }
-    let settings = Settings::read(&data_dir.join("settings.json")).unwrap_or_default();
-    let model = arguments.model.map_or(settings.model, Model::from);
-    let files = models.find(model).ok_or(Failure::ModelMissing(model))?;
+    let mut settings = Settings::read(&data_dir.join("settings.json")).unwrap_or_default();
+    settings.model = arguments.model.map_or(settings.model, Model::from);
+    settings.language = arguments.language.map_or(settings.language, Language::from);
+    let files = models.find(settings.model).ok_or(Failure::ModelMissing(settings.model))?;
 
     let root = data_dir.join("Files");
     remove_leftovers(&root);
-    let request = request(settings, model, arguments.language.map(Language::from));
+    let request = TranscriptRequest::new(&settings, settings.locale.unwrap_or_else(system_locale));
     let mut manifest = Manifest {
         format: FORMAT,
         title: movie.file_stem().unwrap_or_default().to_string_lossy().into_owned(),
@@ -95,18 +96,10 @@ pub(crate) fn file(
     outcome
 }
 
-/// What the user wants, from the settings of the app and the command line.
-fn request(settings: Settings, model: Model, language: Option<Language>) -> TranscriptRequest {
-    let language = language.unwrap_or(settings.language);
+/// The language of the terminal.
+fn system_locale() -> Locale {
     let variables = ["LC_ALL", "LC_MESSAGES", "LANG"].into_iter();
-    let system = variables.filter_map(|name| std::env::var(name).ok()).find(|v| !v.is_empty());
-    TranscriptRequest {
-        model: model.id().to_owned(),
-        language: language.code().to_owned(),
-        locale: settings.locale.unwrap_or_else(|| Locale::best(system)),
-        punctuation: language == Language::Vi,
-        replacements: settings.replacements,
-    }
+    Locale::best(variables.filter_map(|name| std::env::var(name).ok()).find(|v| !v.is_empty()))
 }
 
 fn listen(

@@ -27,6 +27,17 @@ target/release/mooncapture-transcriber file meeting.mp4
 
 This writes `meeting.srt` and `meeting.md` next to the recording. `--help` shows the options.
 
+## Record without the app
+
+Until the app is there, a small program records the main display on a Mac. The terminal in
+which it runs needs the permissions for the screen and the microphone.
+
+```sh
+cargo run --release -p mooncapture-capture --example record -- ~/Movies/MoonCapture
+```
+
+Enter stops, `p` and Enter pauses. `--help` shows the options.
+
 ## Requirements
 
 - Mac with Apple Silicon, macOS 15.2 or newer
