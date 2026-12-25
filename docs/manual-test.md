@@ -5,7 +5,7 @@ meeting, a headset or somebody who looks at the screen. Take about an hour. Note
 version, the Mac and everything that surprised you.
 
 The automatic half is in the workflows: `CI` records the screen, `Rehearsal` uses the whole app
-from the first start to the transcript, `Tour` takes pictures of every state.
+from the first start to the transcript and takes pictures of every state.
 
 ## 1. Install and first start
 

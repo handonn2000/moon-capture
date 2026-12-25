@@ -1,6 +1,7 @@
 # Uses the real app like a person would, on Macs with macOS 15 and 26: the first start, a
 # recording with a pause, its transcript, and what happens when the app ends while it records.
-# The voice of macOS is what people say. The log has pictures of what the user sees.
+# The voice of macOS is what people say. The log has pictures of what the user sees, and of every
+# other state of the app with invented data, so that its look can be checked without a Mac.
 name: Rehearsal
 
 on:
@@ -48,9 +49,13 @@ jobs:
           echo "$programs" >> "$GITHUB_PATH"
           "$programs/mooncapture-transcriber" --data-dir "$RUNNER_TEMP/home/data" models pull compact
           say -v '?' | grep vi_
+      - name: Show every state
+        run: MoonCapture --tour "$RUNNER_TEMP/tour"
       - name: From the first start to the transcript
+        if: ${{ !cancelled() }}
         run: MoonCapture --rehearse first-start "$RUNNER_TEMP/first" -AppleLanguages '(vi)'
       - name: Quit while it records
+        if: ${{ !cancelled() }}
         run: |
           MoonCapture --rehearse quit "$RUNNER_TEMP/quit" -AppleLanguages '(vi)'
           MoonCapture --rehearse next-start "$RUNNER_TEMP/quit" -AppleLanguages '(vi)'
@@ -64,7 +69,7 @@ jobs:
         run: |
           tail -n +1 "$MOONCAPTURE_HOME"/logs/*
           find "$MOONCAPTURE_HOME" -not -path '*/Models/*' -type f -exec ls -l {} +
-      - name: Write the pictures into the log
+      - name: Write the pictures of the rehearsal into the log
         if: ${{ !cancelled() }}
         run: |
           for scene in first quit crash; do
@@ -74,3 +79,10 @@ jobs:
             done
           done
           .github/print-pictures.sh "$RUNNER_TEMP"/pictures/*.png
+      # The log of a step ends after 2 MB.
+      - name: Write the light pictures of all states into the log
+        if: ${{ !cancelled() }}
+        run: .github/print-pictures.sh "$RUNNER_TEMP"/tour/*-light.png
+      - name: Write the dark pictures of all states into the log
+        if: ${{ !cancelled() }}
+        run: .github/print-pictures.sh "$RUNNER_TEMP"/tour/*-dark.png

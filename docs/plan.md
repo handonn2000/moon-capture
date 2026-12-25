@@ -691,10 +691,10 @@ The repository is public, so GitHub's standard machines are free, the Macs inclu
 - macOS on Apple silicon, every push: build of everything, Clippy and tests, among them
   a short real recording. GitHub's Macs allow screen and microphone access.
 - Both the oldest supported macOS and the newest one GitHub offers are used.
-- `Tour`, when the look changes: pictures of the app in more than 20 states.
 - `Rehearsal`, when a program changes: the real bundle is used like a person would. It records
   the screen while the voice of macOS speaks Vietnamese, pauses, stops and checks the words of the
   transcript. Then it quits and is killed while it records, and has to finish both recordings.
+  It also takes pictures of the app in more than 20 states.
 - `Long recording`, by hand: records for as many minutes as one asks for.
 - `Release`, for version tags: builds, signs and uploads the disk image to a draft.
 
