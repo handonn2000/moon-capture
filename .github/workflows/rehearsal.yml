@@ -57,7 +57,7 @@ jobs:
       - name: Crash while it records
         if: ${{ !cancelled() }}
         run: |
-          ! MoonCapture --rehearse crash "$RUNNER_TEMP/crash" -AppleLanguages '(vi)'
+          MoonCapture --rehearse crash "$RUNNER_TEMP/crash" -AppleLanguages '(vi)' && exit 1
           MoonCapture --rehearse next-start "$RUNNER_TEMP/crash" -AppleLanguages '(vi)'
       - name: Write the logs of the app into the log
         if: ${{ !cancelled() }}
