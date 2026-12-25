@@ -83,6 +83,8 @@ struct Input {
     source: Source,
     lane: AudioLane,
     muted: bool,
+    /// Whether more than zeros came since somebody asked.
+    works: bool,
     meter: LevelMeter,
     tap: SpeechTap,
     speech: Vec<i16>,
@@ -130,7 +132,8 @@ impl<F: Clone> Assembler<F> {
             return;
         };
         let Some(at) = self.timeline.place(at) else { return };
-        let Input { lane, muted, .. } = &mut self.inputs[input];
+        let Input { lane, muted, works, .. } = &mut self.inputs[input];
+        *works |= sound.samples.iter().any(|sample| *sample != 0.0);
         let output = if *muted {
             lane.push(at, sound.rate, sound.channels, &vec![0.0; sound.samples.len()])
         } else {
@@ -204,6 +207,12 @@ impl<F: Clone> Assembler<F> {
         self.inputs.iter().find(|input| input.source == source).map(|input| input.meter.value())
     }
 
+    /// Whether a source has sent more than zeros since the last call, even if it is muted.
+    pub fn take_works(&mut self, source: Source) -> bool {
+        let input = self.inputs.iter_mut().find(|input| input.source == source);
+        input.is_some_and(|input| mem::take(&mut input.works))
+    }
+
     /// Whether a picture has come yet.
     #[must_use]
     pub fn has_picture(&self) -> bool {
@@ -266,6 +275,7 @@ impl Input {
             source,
             lane: AudioLane::new(channels),
             muted: false,
+            works: false,
             meter: LevelMeter::default(),
             tap: SpeechTap::new(channels),
             speech: Vec::new(),

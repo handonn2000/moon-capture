@@ -3,12 +3,13 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     time::{Duration, Instant},
 };
 
+use block2::RcBlock;
 use dispatch2::{DispatchQoS, DispatchQueue, DispatchQueueAttr, DispatchRetained};
 use mooncapture_core::{
     recording::CaptureError, session::Source, settings::Microphone, time::CaptureTime,
@@ -40,8 +41,12 @@ const WAITING: usize = 1000;
 /// Pictures that macOS may hand out at the same time. Two are kept to be shown again.
 const FRAMES: isize = 8;
 
-/// How long macOS may take to start or change a stream.
+/// How long macOS may take to start or stop a stream.
 const PATIENCE: Duration = Duration::from_secs(10);
+
+/// The same if a microphone is part of it. macOS usually needs less than half a second. When it
+/// does not answer, the recording should begin without the microphone, and soon.
+const PATIENCE_WITH_MICROPHONE: Duration = Duration::from_secs(4);
 
 /// The two streams of a recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +78,8 @@ pub(crate) enum Message {
     Ended(Role, CaptureError),
     /// The windows that are recorded were closed, or one of them was opened again.
     HasWindow(bool),
+    /// macOS has changed the microphone to this device, or could not.
+    Microphone(String, Result<(), CaptureError>),
 }
 
 /// Sends messages to the recorder from any thread, without waiting.
@@ -163,6 +170,8 @@ impl Plan {
 struct Target {
     inbox: Inbox,
     role: Role,
+    /// False if the recorder has given up this stream. It must not hear from it again.
+    wanted: AtomicBool,
 }
 
 define_class!(
@@ -178,7 +187,7 @@ define_class!(
     unsafe impl SCStreamOutput for Output {
         #[unsafe(method(stream:didOutputSampleBuffer:ofType:))]
         fn sample(&self, _stream: &SCStream, buffer: &CMSampleBuffer, kind: SCStreamOutputType) {
-            let Target { inbox, role } = self.ivars();
+            let Some((inbox, role)) = self.target() else { return };
             match (kind, role) {
                 (SCStreamOutputType::Screen, Role::Main) => {
                     let sample = Sample::new(buffer);
@@ -201,8 +210,9 @@ define_class!(
     unsafe impl SCStreamDelegate for Output {
         #[unsafe(method(stream:didStopWithError:))]
         fn ended(&self, _stream: &SCStream, error: &NSError) {
-            let Target { inbox, role } = self.ivars();
-            inbox.send(Message::Ended(*role, failure("recording", error)));
+            if let Some((inbox, role)) = self.target() {
+                inbox.send(Message::Ended(role, failure("recording", error)));
+            }
         }
 
         #[unsafe(method(streamDidBecomeInactive:))]
@@ -219,14 +229,20 @@ define_class!(
 
 impl Output {
     fn new(inbox: Inbox, role: Role) -> Retained<Self> {
-        let this = Self::alloc().set_ivars(Target { inbox, role });
+        let wanted = AtomicBool::new(true);
+        let this = Self::alloc().set_ivars(Target { inbox, role, wanted });
         // SAFETY: `init` of NSObject takes nothing and gives the object back.
         unsafe { msg_send![super(this), init] }
     }
 
+    /// Where to send messages, if the recorder still wants them.
+    fn target(&self) -> Option<(&Inbox, Role)> {
+        let Target { inbox, role, wanted } = self.ivars();
+        wanted.load(Ordering::Relaxed).then_some((inbox, *role))
+    }
+
     fn has_window(&self, open: bool) {
-        let Target { inbox, role } = self.ivars();
-        if *role == Role::Main {
+        if let Some((inbox, Role::Main)) = self.target() {
             inbox.send(Message::HasWindow(open));
         }
     }
@@ -288,24 +304,43 @@ impl Stream {
             queues.push(queue);
         }
         let asked = Instant::now();
-        wait("starting the recording", PATIENCE, |done| {
+        let patience = if microphone.is_some() { PATIENCE_WITH_MICROPHONE } else { PATIENCE };
+        let started = wait("starting the recording", patience, |done| {
             // SAFETY: the handler can be called on any thread.
             unsafe { stream.startCaptureWithCompletionHandler(Some(done)) };
-        })?;
+        });
+        if let Err(error) = started {
+            // It could still start later, and nobody would stop it then. Until it has stopped, it
+            // needs the output and the queues.
+            output.ivars().wanted.store(false, Ordering::Relaxed);
+            let parts = (output, queues);
+            let stopped = RcBlock::new(move |_: *mut NSError| {
+                let _ = &parts;
+            });
+            // SAFETY: the handler can be called on any thread.
+            unsafe { stream.stopCaptureWithCompletionHandler(Some(&stopped)) };
+            return Err(error);
+        }
         tracing::debug!(role = ?plan.role, waited = ?asked.elapsed(), "stream runs");
         Ok(Self { stream, configuration, _output: output, _queues: queues, running: true })
     }
 
-    /// Goes on with another microphone.
-    pub(crate) fn use_microphone(&self, id: &str) -> Result<(), CaptureError> {
+    /// Asks for another microphone. Pictures and sound go on meanwhile, and the answer is a
+    /// [`Message::Microphone`].
+    pub(crate) fn use_microphone(&self, id: &str, inbox: &Inbox) {
         // The whole configuration has to be given again, or macOS forgets the rest.
         set_microphone(&self.configuration, Some(id));
-        wait("changing the microphone", PATIENCE, |done| {
-            // SAFETY: the handler can be called on any thread.
-            unsafe {
-                self.stream.updateConfiguration_completionHandler(&self.configuration, Some(done));
-            }
-        })
+        let (id, inbox) = (id.to_owned(), inbox.clone());
+        let handler = RcBlock::new(move |error: *mut NSError| {
+            // SAFETY: we get a living object or null.
+            let error = unsafe { error.as_ref() };
+            let result = error.map_or(Ok(()), |e| Err(failure("changing the microphone", e)));
+            inbox.send(Message::Microphone(id.clone(), result));
+        });
+        // SAFETY: the handler can be called on any thread.
+        unsafe {
+            self.stream.updateConfiguration_completionHandler(&self.configuration, Some(&handler));
+        }
     }
 
     /// Stops and waits until no more samples come.
@@ -365,5 +400,67 @@ fn set_microphone(configuration: &SCStreamConfiguration, id: Option<&str>) {
     unsafe {
         configuration.setCaptureMicrophone(id.is_some());
         configuration.setMicrophoneCaptureDeviceID(id.map(NSString::from_str).as_deref());
+    }
+}
+
+/// Like the tests of the recorder, this needs the permissions for the screen and the microphone.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{content::Content, device::default_microphone};
+
+    #[test]
+    #[ignore = "captures the real screen"]
+    fn a_microphone_can_join_a_running_stream() {
+        let Some(device) = default_microphone() else {
+            println!("this Mac has no microphone");
+            return;
+        };
+        let plan = Plan {
+            role: Role::Main,
+            size: PixelSize { width: 640, height: 480 },
+            frame_rate: 30,
+            show_pointer: false,
+            sound: true,
+            microphone: true,
+        };
+        let (inbox, messages) = inbox();
+        let content = Content::main_display().unwrap();
+        let stream = Stream::start(content.filter(), &plan, None, &inbox).unwrap();
+        // Counts pictures, sound and microphone, until something comes that we wait for.
+        let mut count = [0; 3];
+        let mut listen = |limit: Duration, wanted: &dyn Fn(&Message) -> bool| {
+            let start = Instant::now();
+            while start.elapsed() < limit {
+                let Some(message) = messages.next(Duration::from_millis(100)) else { continue };
+                match &message {
+                    Message::Picture(_) => count[0] += 1,
+                    Message::Sound(Source::System, _) => count[1] += 1,
+                    Message::Sound(Source::Microphone, _) => count[2] += 1,
+                    _ => {}
+                }
+                if wanted(&message) {
+                    return (Some((message, start.elapsed())), count);
+                }
+            }
+            (None, count)
+        };
+
+        let (_, [pictures, sounds, microphone]) = listen(Duration::from_secs(1), &|_| false);
+        println!("without: {pictures} pictures, {sounds} sounds");
+        assert!(sounds > 10 && microphone == 0, "{sounds} {microphone}");
+
+        stream.use_microphone(&device.id, &inbox);
+        let limit = Duration::from_secs(15);
+        let is_answer = |message: &Message| matches!(message, Message::Microphone(..));
+        let (answer, _) = listen(limit, &is_answer);
+        println!("answer: {answer:?}");
+        assert!(matches!(answer, Some((Message::Microphone(id, Ok(())), _)) if id == device.id));
+        let is_sound = |message: &Message| matches!(message, Message::Sound(Source::Microphone, _));
+        let (first, [_, more, _]) = listen(limit, &is_sound);
+        println!("first sound after {:?}, {more} sounds of the Mac", first.map(|(_, time)| time));
+        let (_, [_, _, microphone]) = listen(Duration::from_secs(1), &|_| false);
+        assert!(microphone > 10, "{microphone}");
+        stream.stop();
     }
 }

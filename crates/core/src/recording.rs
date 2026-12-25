@@ -40,6 +40,9 @@ pub struct Progress {
     pub system: Option<f32>,
     /// Loudness of the microphone, from 0 to 1. Nothing if it is not recorded.
     pub microphone: Option<f32>,
+    /// Whether the microphone has sent more than zeros since the last time. Even a silent room
+    /// is not quite zero, so this says whether it works.
+    pub microphone_works: bool,
     /// Name of the microphone. Nothing if none is connected.
     pub microphone_name: Option<String>,
     /// Free bytes on the disk with the movie, as far as they are known.

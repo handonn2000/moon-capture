@@ -50,6 +50,9 @@ const WITHOUT_STREAM: Duration = Duration::from_secs(60);
 /// How often the free space on the disk is checked.
 const DISK: Duration = Duration::from_secs(10);
 
+/// How long macOS may take to change the microphone before it is asked again.
+const CHANGE: Duration = Duration::from_secs(10);
+
 /// How long an encoder may refuse to take anything.
 const STUCK: Duration = Duration::from_secs(20);
 
@@ -203,6 +206,8 @@ struct Recording<'a, R: Fn(Event)> {
     system_sound: Option<Stream>,
     needs_system_sound: bool,
     microphone: Option<Device>,
+    /// The microphone that macOS was asked to change to, and when.
+    asked_microphone: Option<(Device, Instant)>,
     /// Free bytes on the disk with the movie.
     free: Option<u64>,
     bad_buffers: Count,
@@ -294,6 +299,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             system_sound: None,
             needs_system_sound,
             microphone,
+            asked_microphone: None,
             bad_buffers: Count::default(),
             bad_microphones: Count::default(),
             bad_streams: Count::default(),
@@ -377,6 +383,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
                     (self.report)(Event::SystemSound(false));
                 }
             }
+            Message::Microphone(id, result) => self.microphone_changed(&id, result),
             Message::HasWindow(open) => {
                 self.window_closed = (!open).then(Instant::now);
                 (self.report)(Event::Window(open));
@@ -462,7 +469,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             match start_main(&self.content, &self.plan, &mut self.microphone, self.inbox) {
                 Ok(main) => {
                     self.main = Some(main);
-                    self.lost = None;
+                    (self.lost, self.asked_microphone) = (None, None);
                     (self.report)(Event::Interrupted(false));
                 }
                 Err(error) => {
@@ -506,20 +513,38 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             paused,
             system,
             microphone: self.assembler.level(Source::Microphone),
+            microphone_works: self.assembler.take_works(Source::Microphone),
             microphone_name: self.microphone.as_ref().map(|device| device.name.clone()),
             free: self.free,
         }));
     }
 
     /// Goes on with another microphone if the user changed it, or if ours is gone. macOS does
-    /// not do that by itself.
+    /// not do that by itself. The recording does not wait for the answer.
     fn follow_microphone(&mut self) {
+        let asked = |(_, since): &(Device, Instant)| since.elapsed() < CHANGE;
+        if !self.plan.microphone || self.asked_microphone.as_ref().is_some_and(asked) {
+            return;
+        }
         let current = self.microphone.as_ref();
         let wanted = choose_microphone(&self.settings, current);
         let Some(wanted) = wanted.filter(|wanted| Some(wanted) != current) else { return };
-        let Some(main) = &self.main else { return };
-        match main.use_microphone(&wanted.id) {
-            Ok(()) => self.microphone = Some(wanted),
+        if let Some(main) = &self.main {
+            main.use_microphone(&wanted.id, self.inbox);
+            self.asked_microphone = Some((wanted, Instant::now()));
+        }
+    }
+
+    fn microphone_changed(&mut self, id: &str, result: Result<(), CaptureError>) {
+        let Some((device, since)) = self.asked_microphone.take_if(|(device, _)| device.id == id)
+        else {
+            return;
+        };
+        match result {
+            Ok(()) => {
+                tracing::info!(waited = ?since.elapsed(), "the microphone was changed");
+                self.microphone = Some(device);
+            }
             // Tried again the next time.
             Err(error) if self.bad_microphones.is_news() => {
                 tracing::warn!(%error, "the microphone was not changed");
