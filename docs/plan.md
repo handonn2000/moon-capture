@@ -646,8 +646,8 @@ MoonCapture.app/Contents/
 `cargo xtask bundle` builds it and `cargo xtask dmg` packs it. Both only need what a Rust
 developer on a Mac has. `Info.plist` has `LSUIElement` (no Dock icon) and
 `LSMinimumSystemVersion` 15.2. The icon is made of layers (`AppIcon.icon`), which
-`cargo xtask icon` compiles with Xcode 26. The results are in the repository, so that a build
-does not need Xcode. The workflow `Icon` does the same for people without a Mac.
+`cargo xtask icon` compiles with Xcode 26 on macOS 26. The results are in the repository, so
+that a build needs neither. The workflow `Icon` does the same for people without such a Mac.
 
 ### 8.2 Signing
 
