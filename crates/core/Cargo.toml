@@ -1,0 +1,15 @@
+[package]
+name = "mooncapture-core"
+description = "Rules of MoonCapture that need no operating system: time, sound, sessions, transcripts, settings."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
