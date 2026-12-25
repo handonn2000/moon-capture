@@ -71,7 +71,14 @@ impl App {
         };
         let mut blocks = vec![Block::Header { sign, title, settings: text.settings().into() }];
         match &self.phase {
-            Phase::Starting(live) | Phase::Stopping(live) => blocks.push(self.clock(live)),
+            Phase::Starting(live) | Phase::Stopping(live) => {
+                blocks.push(self.clock(live));
+                if live.interrupted && matches!(self.phase, Phase::Starting(_)) {
+                    let cancel = Remedy::Button(button(text.cancel(), Action::Stop));
+                    let text = text.slow_start().into();
+                    blocks.push(Block::Warning { text, remedy: Some(cancel) });
+                }
+            }
             Phase::Recording(live) => blocks.extend(self.live_blocks(live)),
             Phase::Idle | Phase::Choosing if self.system.screen => {
                 blocks.push(Block::Start {
@@ -132,12 +139,13 @@ impl App {
                     items.push(MenuItem::Separator);
                 }
             }
-            Phase::Starting(_) | Phase::Stopping(_) => {
-                let title = match &self.phase {
-                    Phase::Starting(_) => text.starting(),
-                    _ => text.saving(),
-                };
-                items.push(MenuItem::Title(title.into()));
+            Phase::Starting(_) => {
+                items.push(MenuItem::Title(text.starting().into()));
+                items.push(command(text.cancel(), Action::Stop, None));
+                items.push(MenuItem::Separator);
+            }
+            Phase::Stopping(_) => {
+                items.push(MenuItem::Title(text.saving().into()));
                 items.push(MenuItem::Separator);
             }
             Phase::Idle | Phase::Choosing => {

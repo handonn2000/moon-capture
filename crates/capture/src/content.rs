@@ -57,7 +57,27 @@ impl Content {
     ///
     /// Fails if the user has not allowed recording, or if there is no display.
     pub fn main_display() -> Result<Self, CaptureError> {
-        Ok(Self::new(&main_display_filter(&Shareable::ask()?)?))
+        Self::of_main_display(&Shareable::ask()?)
+    }
+
+    /// Like [`Self::main_display`], but without waiting. The answer comes on any thread, or never.
+    pub(crate) fn find_main_display(answer: impl Fn(Result<Self, CaptureError>) + 'static) {
+        Shareable::request(move |content| {
+            answer(content.and_then(|content| Self::of_main_display(&content)));
+        });
+    }
+
+    fn of_main_display(content: &Shareable) -> Result<Self, CaptureError> {
+        let display = content.display(None)?;
+        // SAFETY: the display comes from macOS.
+        let filter = unsafe {
+            SCContentFilter::initWithDisplay_excludingWindows(
+                SCContentFilter::alloc(),
+                &display,
+                &NSArray::new(),
+            )
+        };
+        Ok(Self::new(&filter))
     }
 
     /// A display with everything on it except for our own windows. Asks macOS and waits for the
@@ -173,11 +193,6 @@ impl Content {
     }
 }
 
-/// A filter for all sound of the Mac.
-pub(crate) fn everything() -> Result<Retained<SCContentFilter>, CaptureError> {
-    main_display_filter(&Shareable::ask()?)
-}
-
 /// What is on the screen now.
 struct Shareable(Retained<SCShareableContent>);
 
@@ -185,23 +200,31 @@ struct Shareable(Retained<SCShareableContent>);
 unsafe impl Send for Shareable {}
 
 impl Shareable {
+    const DOING: &str = "listing what is on the screen";
+
+    /// Asks macOS and waits for the answer.
     fn ask() -> Result<Self, CaptureError> {
-        const DOING: &str = "listing what is on the screen";
         let (sender, receiver) = mpsc::sync_channel(1);
+        Self::request(move |content| {
+            let _ = sender.try_send(content);
+        });
+        receiver.recv_timeout(PATIENCE).unwrap_or(Err(CaptureError::NoAnswer(Self::DOING)))
+    }
+
+    /// Asks macOS. The answer comes on any thread, or never.
+    fn request(answer: impl Fn(Result<Self, CaptureError>) + 'static) {
         let handler = RcBlock::new(move |content: *mut SCShareableContent, error: *mut NSError| {
             // SAFETY: we get living objects or null.
-            let answer = unsafe {
+            answer(unsafe {
                 match (Retained::retain(content), error.as_ref()) {
                     (Some(content), _) => Ok(Self(content)),
-                    (None, Some(error)) => Err(failure(DOING, error)),
-                    (None, None) => Err(CaptureError::NoAnswer(DOING)),
+                    (None, Some(error)) => Err(failure(Self::DOING, error)),
+                    (None, None) => Err(CaptureError::NoAnswer(Self::DOING)),
                 }
-            };
-            let _ = sender.try_send(answer);
+            });
         });
         // SAFETY: the handler can be called on any thread.
         unsafe { SCShareableContent::getShareableContentWithCompletionHandler(&handler) };
-        receiver.recv_timeout(PATIENCE).unwrap_or(Err(CaptureError::NoAnswer(DOING)))
     }
 
     /// The display with this number, otherwise the one with the menu bar.
@@ -217,18 +240,6 @@ impl Shareable {
             .or_else(|| displays.firstObject())
             .ok_or(CaptureError::NoDisplay)
     }
-}
-
-fn main_display_filter(content: &Shareable) -> Result<Retained<SCContentFilter>, CaptureError> {
-    let display = content.display(None)?;
-    // SAFETY: the display comes from macOS.
-    Ok(unsafe {
-        SCContentFilter::initWithDisplay_excludingWindows(
-            SCContentFilter::alloc(),
-            &display,
-            &NSArray::new(),
-        )
-    })
 }
 
 /// Pixels of the display with the menu bar.

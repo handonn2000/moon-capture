@@ -320,9 +320,8 @@ HEVC gives about 3 Mbit/s.
   Audio in ScreenCaptureKit is scoped by the picture filter, so one stream cannot do
   both. This is BetterCapture's approach.
 - MoonCapture's own sounds are excluded.
-- A stream always starts without the microphone, which joins right after it. macOS can take
-  seconds to answer for a microphone, for example while it asks for the permission or while
-  another program lets go of it. The picture and the other side must not wait for that.
+- A stream always starts without the microphone, which joins right after it. If something is
+  wrong with a microphone, the picture and the other side must not wait for it.
 - When the default microphone changes, the running stream is switched to the new
   device with `updateConfiguration`. macOS does not do this by itself.
 
@@ -337,9 +336,30 @@ The `Assembler` in `core` is the part of the thread that decides: it takes frame
 sound as they arrive and gives back what the writer has to store. The thread itself only
 carries data between it and macOS, so the difficult half is tested without a Mac.
 
-Ten times per second the same loop moves the grid along, fills silent sources and reports
-length and levels to the app. Every 2 s it checks the default microphone and starts
-streams again that macOS has ended. Every 10 s it checks the free disk space.
+The thread never waits for macOS. Starting a stream, finding a display and changing the
+microphone are questions, and the answer is one more message in the channel. Only at the end
+it waits up to 3 s for the last samples.
+
+Ten times per second the same loop moves the grid along, fills silent sources, looks after the
+streams and reports length and levels to the app. Every 2 s it checks the default microphone,
+every 10 s the free disk space.
+
+**Streams that macOS ends or forgets.** ScreenCaptureKit talks to a service of macOS
+(`replayd`) that all apps share. It can end a stream with an error. It can also get stuck, and
+then there is neither an answer nor a sample nor an error
+([1](https://developer.apple.com/forums/thread/772365),
+[2](https://developer.apple.com/forums/thread/812355),
+[3](https://developer.apple.com/forums/thread/759218)). `Supply` in `core` decides for each
+stream when a new one is needed:
+
+- macOS has not answered for 4 s. The next attempts get 8, 16 and 32 s, because the user may
+  be reading a question of macOS.
+- Nothing has come for 10 s from a stream with sound. Such a stream sends something all the
+  time, because silence is sent as well.
+- The stream has ended: at once, and after an error every 2 s.
+
+A stream that was given up and starts after all is stopped again. The two streams of a
+recording never start at the same time.
 
 ### 5.7 Transcriber
 
@@ -436,7 +456,8 @@ and is renamed only when the hash is right. Models are not part of the app bundl
 | Microphone was refused | It gets no track. Its switch in the panel says why and leads to System Settings |
 | "Stop sharing" clicked in the menu bar of macOS | The recording ends normally and is saved |
 | Chosen window closed | The sound goes on, because meeting apps close and open windows while people talk. The user is told. The recording ends once the Mac has also been silent for five minutes |
-| macOS ends the stream, for example because a display is unplugged or the Mac wakes up | It is started again, every 2 s for up to a minute. In between, the movie shows the last frame and is silent. After a minute the recording ends and is saved. The user is told |
+| macOS does not answer when the recording starts | Asked again for up to a minute. After 4 s the panel says so and offers to cancel |
+| macOS ends the stream, for example because a display is unplugged or the Mac wakes up, or sends nothing any more | It is started again, for up to a minute. In between, the movie shows the last frame and is silent. After a minute the recording ends and is saved. The user is told |
 | Second sound stream fails | The recording goes on without system sound while the stream is started again every 2 s. The user is told |
 | Microphone missing, unplugged or not usable | Silence until there is one that works, then that one. The picture and the other side do not wait for it |
 | Microphone has sent nothing but zeros for 30 s | The user is told, and can choose another one with one click |
@@ -522,6 +543,7 @@ Measured with the "Compact" model on Linux, 4 processor threads:
 - [x] Movie writer with fragments
 - [x] Recorder thread, microphone follow, disk space watch
 - [x] Test program that records without the app (`--example record`)
+- [x] Going on when macOS ends a stream or forgets it
 - [x] Tests that record the screen of a real Mac pass
 
 *Done when* a Mac records ten minutes with pause and resume, the file has the tracks
@@ -581,7 +603,7 @@ Measured on the machines of GitHub, macOS 15 and 26, with recordings of 5 to 12 
 | Model tests | Real model on a two-track recording: resume, echo, accuracy | Any machine with the models, `--ignored` | Before a release, and when `speech` changes |
 | Capture tests | Record the real screen, check tracks, duration, crash recovery | macOS machines of GitHub, and any Mac with permissions | Every push |
 | Manual checklist | Permissions, picker, devices, meeting apps ([list](manual-test.md)) | A person at a Mac | Before a release |
-| Soak test | 3 hours | A Mac | Before a release |
+| Soak test | 3 hours with a tone in each minute: nothing missing, picture and sound in step, memory does not grow | macOS machines of GitHub (workflow `Long recording`), then a Mac with a real meeting | Before a release |
 
 ### 7.2 What the tests must prove
 
@@ -667,6 +689,7 @@ The repository is public, so GitHub's standard machines are free, the Macs inclu
 - `Rehearsal`, when a program changes: the real bundle is used like a person would. It records
   the screen while the voice of macOS speaks Vietnamese, pauses, stops and checks the words of the
   transcript. Then it quits and is killed while it records, and has to finish both recordings.
+- `Long recording`, by hand: records for as many minutes as one asks for.
 - `Release`, for version tags: builds, signs and uploads the disk image to a draft.
 
 ---

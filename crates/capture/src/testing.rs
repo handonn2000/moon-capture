@@ -56,13 +56,18 @@ impl std::fmt::Debug for Probe {
     }
 }
 
-/// A sound track.
+/// Samples of a channel for which the highest one is kept. This is 10 ms.
+const STEP: usize = 480;
+
+/// A sound track. The samples themselves would take gigabytes for a long movie.
 pub(crate) struct SoundTrack {
     /// Whether players play it.
     pub(crate) enabled: bool,
     pub(crate) channels: usize,
-    /// Interleaved samples at 48 kHz.
-    pub(crate) samples: Vec<f32>,
+    /// Samples of a channel.
+    frames: usize,
+    /// The highest peak in every 10 ms.
+    peaks: Vec<f32>,
 }
 
 impl std::fmt::Debug for SoundTrack {
@@ -79,16 +84,33 @@ impl std::fmt::Debug for SoundTrack {
 impl SoundTrack {
     /// Length in seconds.
     pub(crate) fn length(&self) -> f64 {
-        self.samples.len() as f64 / self.channels as f64 / 48_000.0
+        self.frames as f64 / 48_000.0
     }
 
     /// The highest peak between two moments.
     pub(crate) fn loudest(&self, from: f64, to: f64) -> f32 {
-        let at = |seconds: f64| {
-            let frame = (seconds * 48_000.0) as usize;
-            frame.saturating_mul(self.channels).min(self.samples.len())
-        };
-        self.samples[at(from)..at(to)].iter().fold(0.0, |peak, sample| peak.max(sample.abs()))
+        let at = |seconds: f64| ((seconds * 100.0) as usize).min(self.peaks.len());
+        self.peaks[at(from)..at(to)].iter().copied().fold(0.0, f32::max)
+    }
+
+    /// The first moment after `from` with a peak above this.
+    pub(crate) fn first_above(&self, limit: f32, from: f64) -> Option<f64> {
+        let from = ((from * 100.0) as usize).min(self.peaks.len());
+        let found = self.peaks[from..].iter().position(|peak| *peak > limit)?;
+        Some((from + found) as f64 / 100.0)
+    }
+
+    fn add(&mut self, channels: usize, samples: &[f32]) {
+        self.channels = channels;
+        for frame in samples.chunks_exact(channels) {
+            if self.frames.is_multiple_of(STEP) {
+                self.peaks.push(0.0);
+            }
+            self.frames += 1;
+            if let Some(peak) = self.peaks.last_mut() {
+                *peak = frame.iter().fold(*peak, |peak, sample| peak.max(sample.abs()));
+            }
+        }
     }
 }
 
@@ -121,13 +143,12 @@ pub(crate) fn probe(path: &Path) -> Probe {
         let values = [number(kAudioFormatLinearPCM), number(32), number(1), number(0), number(0)];
         let settings = NSDictionary::from_retained_objects(&keys, &values);
         let sounds = tracks(&asset, sound()).into_iter().map(|track| {
-            let mut result =
-                SoundTrack { enabled: track.isEnabled(), channels: 0, samples: Vec::new() };
+            let enabled = track.isEnabled();
+            let mut result = SoundTrack { enabled, channels: 0, frames: 0, peaks: Vec::new() };
             read(&asset, &track, &settings, |sample| {
                 let sound = sample.sound().expect("samples");
                 assert_eq!(sound.rate, 48_000);
-                result.channels = sound.channels;
-                result.samples.extend(sound.samples);
+                result.add(sound.channels, &sound.samples);
             });
             result
         });

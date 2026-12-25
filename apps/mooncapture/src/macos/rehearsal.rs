@@ -32,8 +32,10 @@ const AFTER: &str = "Chúng ta tiếp tục. Việc đầu tiên là kiểm tra 
 const HEARD: [&str; 4] = ["kế hoạch", "sản phẩm", "kiểm tra", "chất lượng"];
 const NOT_HEARD: &str = "ăn trưa";
 
-/// How long macOS may take for something, and how long a transcript of a minute may take.
+/// How long macOS may take for something, how long for the start of a recording, and how long a
+/// transcript of a minute may take.
 const SOON: Duration = Duration::from_secs(20);
+const START: Duration = Duration::from_secs(60);
 const TRANSCRIPT: Duration = Duration::from_secs(600);
 
 type Result<T = ()> = std::result::Result<T, String>;
@@ -129,7 +131,7 @@ fn record(folder: &Path) -> Result {
     open_panel()?;
     picture(folder, "2-ready")?;
     press(Action::RecordScreen)?;
-    wait("a recording", SOON, |program| has_button(program, &Action::Stop))?;
+    wait("a recording", START, |program| has_button(program, &Action::Pause))?;
     open_panel()?;
     picture(folder, "3-recording")
 }

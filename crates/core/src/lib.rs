@@ -19,6 +19,7 @@ pub mod recording;
 pub mod session;
 pub mod settings;
 pub mod spool;
+pub mod supply;
 pub mod time;
 pub mod timeline;
 pub mod transcript;

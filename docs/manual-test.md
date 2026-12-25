@@ -56,6 +56,8 @@ rm -r ~/Library/Application\ Support/MoonCapture   # settings, history, models
 - [ ] `kill -9` during the recording: the movie plays up to the last ten seconds, and the
       transcript is finished
 - [ ] Quit during the recording with ⌘Q: the recording is saved first
+- [ ] `killall replayd` during the recording ends the service of macOS that captures: the panel
+      says that the recording was interrupted, and it goes on
 - [ ] Turn the screen permission off in System Settings: the panel says so and helps
 - [ ] Close the lid during a transcript: it goes on afterwards
 - [ ] A nearly full disk: a warning at 2 GB, and a saved recording at 500 MB

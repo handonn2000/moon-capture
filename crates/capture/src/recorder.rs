@@ -19,33 +19,37 @@ use mooncapture_core::{
     session::{Manifest, Role as SessionRole, Session, SessionError, SessionLock, Source, State},
     settings::{Microphone, Settings, SystemSound},
     spool::SpoolWriter,
+    supply::{Next, Supply},
     time::CaptureTime,
     video::bit_rate,
 };
 use objc2::rc::autoreleasepool;
 
 use crate::{
-    content::{Content, Kind, everything},
+    content::{Content, Kind},
     device,
     movie::{Movie, Video},
     permission::microphone,
     sample::{Picture, Sample},
-    stream::{Command, Inbox, Message, Messages, Plan, Role, Stream, inbox},
+    stream::{self, Attempt, Command, Inbox, Message, Messages, Plan, Role, Stream, inbox},
     system::{Awake, free_space, now},
 };
 
-/// How often the recorder lets time pass and reports.
+/// How often the recorder lets time pass, looks after its streams and reports.
 const TICK: Duration = Duration::from_millis(100);
 
 /// How long to wait before an encoder is asked again whether it has room.
 const RETRY: Duration = Duration::from_millis(5);
 
-/// How often the microphone and streams that macOS has ended are looked after.
-const STREAMS: Duration = Duration::from_secs(2);
+/// How often to check whether another microphone has to be used.
+const MICROPHONE: Duration = Duration::from_secs(2);
 
-/// How long to try again after macOS has ended the main stream. It does so when a display is
-/// disconnected or the Mac wakes up, for example.
+/// How long to try to get a main stream, at the start or after macOS has ended it. It does so when
+/// a display is disconnected or the Mac wakes up, for example.
 const WITHOUT_STREAM: Duration = Duration::from_secs(60);
+
+/// How many errors at the start are enough to believe them.
+const ERRORS: u64 = 2;
 
 /// How often the free space on the disk is checked.
 const DISK: Duration = Duration::from_secs(10);
@@ -172,6 +176,54 @@ impl Speech {
     }
 }
 
+/// A stream of the recording. It is started again whenever macOS has ended or forgotten it.
+struct Feed {
+    supply: Supply,
+    /// The last attempt. What comes from the ones before does not matter any more.
+    attempt: Attempt,
+    stream: Option<Stream>,
+    errors: Count,
+    /// Whether the app knows that there is no stream.
+    told: bool,
+}
+
+impl Feed {
+    fn new(role: Role) -> Self {
+        Self {
+            supply: Supply::new(now()),
+            attempt: Attempt { role, number: 0 },
+            stream: None,
+            errors: Count::default(),
+            told: false,
+        }
+    }
+
+    /// Finds out what to do now. Forgets a stream that has to be replaced.
+    fn look(&mut self, steady: bool) -> Next {
+        let heard = self.stream.as_ref().and_then(Stream::heard);
+        let next = self.supply.look(now(), heard, steady);
+        if next == Next::Start {
+            if self.stream.take().is_some() {
+                tracing::warn!(attempt = ?self.attempt, ?heard, "macOS has forgotten a stream");
+            }
+            self.attempt.number += 1;
+        }
+        next
+    }
+
+    /// News for the app, unless it knows already.
+    fn tell(&mut self, missing: bool) -> Option<Event> {
+        if self.told == missing {
+            return None;
+        }
+        self.told = missing;
+        Some(match self.attempt.role {
+            Role::Main => Event::Interrupted(missing),
+            Role::SystemSound => Event::SystemSound(!missing),
+        })
+    }
+}
+
 /// Counts something that can happen very often, so that it does not fill the log.
 #[derive(Debug, Default)]
 struct Count(u64);
@@ -199,12 +251,14 @@ struct Recording<'a, R: Fn(Event)> {
     tracks: Vec<(Track, bool)>,
     picture_size: (u32, u32),
     speech: Option<Speech>,
-    main: Option<Stream>,
-    /// Since when there is no main stream, and why.
-    lost: Option<(Instant, CaptureError)>,
+    bytes_per_second: u64,
+    /// Whether macOS has begun to record.
+    started: bool,
+    main: Feed,
+    /// Why there is no main stream.
+    lost: Option<CaptureError>,
     /// The stream for all sound of the Mac, if it needs one of its own.
-    system_sound: Option<Stream>,
-    needs_system_sound: bool,
+    system_sound: Option<Feed>,
     microphone: Option<Device>,
     /// The microphone that macOS was asked to change to, and when.
     asked_microphone: Option<(Device, Instant)>,
@@ -212,18 +266,18 @@ struct Recording<'a, R: Fn(Event)> {
     free: Option<u64>,
     bad_buffers: Count,
     bad_microphones: Count,
-    bad_streams: Count,
     /// Since when there is neither a window nor sound.
     window_closed: Option<Instant>,
     /// The last time that an encoder took something, or had nothing to do.
     moved: Instant,
     ticked: Instant,
-    looked_at_streams: Instant,
+    looked_at_microphone: Instant,
     looked_at_disk: Instant,
     _awake: Awake,
 }
 
 impl<'a, R: Fn(Event)> Recording<'a, R> {
+    /// Prepares everything and asks macOS to begin.
     fn start(
         request: Request,
         inbox: &'a Inbox,
@@ -249,7 +303,6 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         let all_sound = settings.system_sound == SystemSound::Everything;
         let needs_system_sound = all_sound && content.kind() != Kind::Display;
         let plan = Plan {
-            role: Role::Main,
             size,
             frame_rate: settings.frame_rate,
             show_pointer: settings.show_pointer,
@@ -267,17 +320,8 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
                 return Err(CaptureError::File(error.to_string()));
             }
         };
-        let main = match Stream::start(content.filter(), &plan, inbox) {
-            Ok(main) => main,
-            Err(error) => {
-                movie.discard();
-                if let Some(speech) = speech {
-                    let _ = speech.session.delete();
-                }
-                return Err(error);
-            }
-        };
 
+        tracing::info!(?size, ?needs_system_sound, "asking macOS to record");
         let start = Instant::now();
         let mut recording = Self {
             report,
@@ -293,30 +337,24 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             tracks: tracks.into_iter().map(|track| (track, false)).collect(),
             picture_size: (size.width, size.height),
             speech,
-            main: Some(main),
+            bytes_per_second,
+            started: false,
+            main: Feed::new(Role::Main),
             lost: None,
-            system_sound: None,
-            needs_system_sound,
+            system_sound: needs_system_sound.then(|| Feed::new(Role::SystemSound)),
             microphone: None,
             asked_microphone: None,
             bad_buffers: Count::default(),
             bad_microphones: Count::default(),
-            bad_streams: Count::default(),
             window_closed: None,
             moved: start,
             ticked: start,
-            looked_at_streams: start,
+            looked_at_microphone: start,
             looked_at_disk: start,
             _awake: Awake::new(),
         };
-        let session = recording.speech.as_ref().map(|s| s.session.dir().to_path_buf());
-        (recording.report)(Event::Started { session, bytes_per_second });
-        recording.follow_microphone();
-        if needs_system_sound && !recording.start_system_sound() {
-            (recording.report)(Event::SystemSound(false));
-        }
+        recording.look_after(Role::Main);
         recording.look_at_disk();
-        tracing::info!(?size, ?needs_system_sound, "recording");
         Ok(recording)
     }
 
@@ -365,22 +403,25 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
                 self.follow_microphone();
             }
             Message::Command(Command::Stop, at) => return Some((Reason::Asked, at)),
-            Message::Ended(Role::Main, error) => {
-                tracing::warn!(%error, "the stream ended");
-                if let Some(main) = self.main.take() {
-                    main.has_ended();
+            Message::Display(attempt, display) => {
+                if self.is_current(attempt) {
+                    let stream = display.and_then(|display| {
+                        Stream::start(display.filter(), &Plan::system_sound(), attempt, self.inbox)
+                    });
+                    self.asked(attempt.role, stream);
                 }
-                if error.is_refusal() {
-                    return Some((Reason::Failed(error), now()));
-                }
-                self.lost = Some((Instant::now(), error));
-                (self.report)(Event::Interrupted(true));
             }
-            Message::Ended(Role::SystemSound, error) => {
-                tracing::warn!(%error, "the sound stream ended");
-                if let Some(stream) = self.system_sound.take() {
-                    stream.has_ended();
-                    (self.report)(Event::SystemSound(false));
+            Message::Runs(attempt) => {
+                if self.is_current(attempt) {
+                    self.runs(attempt.role);
+                }
+            }
+            Message::Ended(attempt, error) => {
+                if self.is_current(attempt) {
+                    if attempt.role == Role::Main && error.is_refusal() {
+                        return Some((Reason::Failed(error), now()));
+                    }
+                    self.ended(attempt.role, error);
                 }
             }
             Message::Microphone(id, result) => self.microphone_changed(&id, result),
@@ -444,13 +485,20 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         if self.ticked.elapsed() >= TICK {
             self.ticked = Instant::now();
             self.tick();
-        }
-        if self.looked_at_streams.elapsed() >= STREAMS {
-            let end = self.look_after_streams();
-            self.looked_at_streams = Instant::now();
-            if end.is_some() {
-                return end;
+            self.look_after(Role::Main);
+            // macOS can get stuck when two streams start at the same time.
+            if self.main.supply.is_running() {
+                self.look_after(Role::SystemSound);
             }
+            if self.is_hopeless() {
+                let error = self.lost.take();
+                let error = error.unwrap_or(CaptureError::NoAnswer("starting the recording"));
+                return Some(Reason::Failed(error));
+            }
+        }
+        if self.looked_at_microphone.elapsed() >= MICROPHONE {
+            self.looked_at_microphone = Instant::now();
+            self.follow_microphone();
         }
         if self.looked_at_disk.elapsed() >= DISK {
             self.look_at_disk();
@@ -462,35 +510,99 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         closed.then_some(Reason::WindowClosed)
     }
 
-    /// Starts streams again that macOS has ended, and goes on with the microphone that the user
-    /// wants.
-    fn look_after_streams(&mut self) -> Option<Reason> {
-        if let Some((since, reason)) = &self.lost {
-            match Stream::start(self.content.filter(), &self.plan, self.inbox) {
-                Ok(main) => {
-                    self.main = Some(main);
-                    self.lost = None;
-                    (self.microphone, self.asked_microphone) = (None, None);
-                    (self.report)(Event::Interrupted(false));
+    fn feed(&mut self, role: Role) -> Option<&mut Feed> {
+        match role {
+            Role::Main => Some(&mut self.main),
+            Role::SystemSound => self.system_sound.as_mut(),
+        }
+    }
+
+    fn is_current(&mut self, attempt: Attempt) -> bool {
+        self.feed(attempt.role).is_some_and(|feed| feed.attempt == attempt)
+    }
+
+    /// Asks macOS for a stream if there is none, or if macOS has forgotten it.
+    fn look_after(&mut self, role: Role) {
+        // Silence is sent as well.
+        let steady = role == Role::SystemSound || self.plan.sound || self.microphone.is_some();
+        let Some(feed) = self.feed(role) else { return };
+        match feed.look(steady) {
+            Next::Wait => {}
+            Next::Runs => self.runs(role),
+            Next::Start => {
+                let attempt = feed.attempt;
+                if attempt.number > 1 {
+                    let news = feed.tell(true);
+                    news.into_iter().for_each(self.report);
                 }
-                Err(error) => {
-                    let end = (error.is_refusal() || since.elapsed() >= WITHOUT_STREAM)
-                        .then(|| Reason::Failed(reason.clone()));
-                    if self.bad_streams.is_news() {
-                        tracing::warn!(%error, "the recording does not start again");
+                match role {
+                    Role::Main => {
+                        let filter = self.content.filter();
+                        let stream = Stream::start(filter, &self.plan, attempt, self.inbox);
+                        self.asked(role, stream);
                     }
-                    return end;
+                    Role::SystemSound => {
+                        let inbox = self.inbox.clone();
+                        Content::find_main_display(move |display| {
+                            inbox.send(Message::Display(attempt, display));
+                        });
+                    }
                 }
             }
         }
-        self.follow_microphone();
-        if self.needs_system_sound && self.system_sound.is_none() && self.start_system_sound() {
-            (self.report)(Event::SystemSound(true));
+    }
+
+    /// Keeps a stream that macOS was asked for.
+    fn asked(&mut self, role: Role, stream: Result<Stream, CaptureError>) {
+        match (self.feed(role), stream) {
+            (Some(feed), Ok(stream)) => feed.stream = Some(stream),
+            (_, Err(error)) => self.ended(role, error),
+            (None, Ok(_)) => {}
         }
-        None
+    }
+
+    fn runs(&mut self, role: Role) {
+        let Some(feed) = self.feed(role) else { return };
+        feed.supply.runs(now());
+        let news = feed.tell(false);
+        if role == Role::Main {
+            self.lost = None;
+            if !self.started {
+                self.started = true;
+                let session = self.speech.as_ref().map(|s| s.session.dir().to_path_buf());
+                let bytes_per_second = self.bytes_per_second;
+                (self.report)(Event::Started { session, bytes_per_second });
+            }
+            (self.microphone, self.asked_microphone) = (None, None);
+            self.follow_microphone();
+        }
+        news.into_iter().for_each(self.report);
+    }
+
+    fn ended(&mut self, role: Role, error: CaptureError) {
+        let Some(feed) = self.feed(role) else { return };
+        feed.stream = None;
+        feed.supply.ended(now());
+        if feed.errors.is_news() {
+            tracing::warn!(%error, attempt = ?feed.attempt, "no stream");
+        }
+        let news = feed.tell(true);
+        news.into_iter().for_each(self.report);
+        if role == Role::Main {
+            self.lost.get_or_insert(error);
+        }
+    }
+
+    /// Whether to stop trying to get a main stream.
+    fn is_hopeless(&self) -> bool {
+        self.main.supply.missing(now()) >= WITHOUT_STREAM
+            || !self.started && self.main.errors.0 >= ERRORS
     }
 
     fn tick(&mut self) {
+        if !self.started {
+            return;
+        }
         let now = now();
         let timeline = self.assembler.timeline();
         let (length, paused) = (timeline.elapsed(now), timeline.is_paused());
@@ -532,9 +644,16 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         }
         let current = self.microphone.as_ref();
         let wanted = choose_microphone(&self.settings, current);
-        let Some(wanted) = wanted.filter(|wanted| Some(wanted) != current) else { return };
-        if let Some(main) = &self.main {
-            main.use_microphone(&wanted.id, self.inbox);
+        if wanted.as_ref() == current {
+            return;
+        }
+        let Some(wanted) = wanted else {
+            // It was unplugged. It has to be asked for again if it comes back.
+            self.microphone = None;
+            return;
+        };
+        if let Some(main) = self.main.stream.as_ref().filter(|_| self.main.supply.is_running()) {
+            main.use_microphone(&wanted.id);
             self.asked_microphone = Some((wanted, Instant::now()));
         }
     }
@@ -557,19 +676,6 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         }
     }
 
-    fn start_system_sound(&mut self) -> bool {
-        let stream = everything()
-            .and_then(|filter| Stream::start(&filter, &Plan::system_sound(), self.inbox));
-        match stream {
-            Ok(stream) => self.system_sound = Some(stream),
-            Err(error) if self.bad_streams.is_news() => {
-                tracing::warn!(%error, "no sound of the Mac");
-            }
-            Err(_) => {}
-        }
-        self.system_sound.is_some()
-    }
-
     fn look_at_disk(&mut self) {
         self.looked_at_disk = Instant::now();
         let folder = self.movie_path.parent().unwrap_or(&self.movie_path);
@@ -583,8 +689,10 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
 
     /// Stops the streams, takes what is still on the way and completes the files.
     fn finish(mut self, mut reason: Reason, at: CaptureTime) -> Ending {
-        for stream in [self.main.take(), self.system_sound.take()].into_iter().flatten() {
-            stream.stop();
+        let feeds = [Some(&mut self.main), self.system_sound.as_mut()];
+        let streams = feeds.into_iter().flatten().filter_map(|feed| feed.stream.take()).collect();
+        if self.started {
+            stream::stop(streams);
         }
         while let Some(message) = self.messages.next(Duration::ZERO) {
             match message {
@@ -596,16 +704,16 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
                 _ => {}
             }
         }
-        if !self.assembler.timeline().has_started() {
+        if !self.started || !self.assembler.timeline().has_started() {
             self.movie.discard();
             if let Some(speech) = self.speech {
                 let _ = speech.session.delete();
             }
             return Ending::nothing(match reason {
-                Reason::Asked | Reason::WindowClosed => {
+                Reason::Asked | Reason::WindowClosed if self.started => {
                     Reason::Failed(CaptureError::NothingCaptured)
                 }
-                Reason::DiskFull | Reason::Failed(_) => reason,
+                _ => reason,
             });
         }
 
@@ -687,6 +795,7 @@ fn nanos(d: Duration) -> i64 {
 
 /// These record the real screen. The program that runs them needs the permissions for the screen
 /// and the microphone: `cargo test -p mooncapture-capture -- --ignored --test-threads 1`.
+/// They also end the service of macOS that captures, so do not run them while you share a screen.
 #[cfg(test)]
 mod tests {
     use std::{
@@ -737,9 +846,13 @@ mod tests {
         let recorder = Recorder::start(Request { content, movie, session, settings }, move |e| {
             let _ = sender.send(e);
         });
-        let first = events.recv_timeout(Duration::from_secs(30)).unwrap();
-        assert!(matches!(first, Event::Started { session: Some(_), .. }), "{first:?}");
-        (recorder, events)
+        loop {
+            match events.recv_timeout(Duration::from_secs(40)).unwrap() {
+                Event::Started { session: Some(_), .. } => return (recorder, events),
+                Event::Interrupted(true) => println!("macOS does not answer at once"),
+                event => panic!("{event:?}"),
+            }
+        }
     }
 
     /// Waits for the end. Prints everything that is not usual.
@@ -878,6 +991,141 @@ mod tests {
         let (ending, _) = finish(&events);
         assert_eq!(ending.reason, Reason::Asked);
         check(&probe(&ending.movie.unwrap()), ending.length.0 as f64 / 1e9, 60.0);
+    }
+
+    /// Memory in megabytes and processor time of this program.
+    fn usage() -> (f64, String) {
+        let id = process::id().to_string();
+        let output = process::Command::new("ps").args(["-o", "rss=,time=", "-p", &id]).output();
+        let output = String::from_utf8(output.unwrap().stdout).unwrap();
+        let mut values = output.split_whitespace();
+        let kilobytes: f64 = values.next().unwrap().parse().unwrap();
+        (kilobytes / 1000.0, values.next().unwrap().to_owned())
+    }
+
+    /// Records for as many minutes as `MOONCAPTURE_MINUTES` says, with a tone in each of them.
+    #[test]
+    #[ignore = "takes long"]
+    fn a_long_recording_stays_in_step() {
+        let minutes = env::var("MOONCAPTURE_MINUTES").ok().and_then(|text| text.parse().ok());
+        let Some(minutes) = minutes.filter(|minutes: &u32| *minutes > 0) else {
+            println!("not tested: MOONCAPTURE_MINUTES says how long this takes");
+            return;
+        };
+        let (folder, _keep) = folder("long");
+        let content = Content::main_display().unwrap();
+        let (recorder, events) = start(content, &folder, Settings::default());
+        let tone = folder.join("tone.wav");
+        write_tone(&tone);
+        let begin = Instant::now();
+        let until = |seconds: u32| {
+            let end = begin + Duration::from_secs(seconds.into());
+            thread::sleep(end.saturating_duration_since(Instant::now()));
+        };
+        let (mut tones, mut memory) = (Vec::new(), Vec::new());
+        for minute in 0..minutes {
+            until(minute * 60 + 20);
+            let length = events.try_iter().filter_map(|event| match event {
+                Event::Progress(progress) => Some(progress.length),
+                event => {
+                    println!("{event:?}");
+                    None
+                }
+            });
+            tones.push(length.last().unwrap().0 as f64 / 1e9);
+            process::Command::new("afplay").arg(&tone).status().unwrap();
+            until(minute * 60 + 60);
+            let (megabytes, time) = usage();
+            println!("minute {}: {megabytes:.0} MB, {time} of processor time", minute + 1);
+            memory.push(megabytes);
+        }
+        recorder.stop();
+        let (ending, _) = finish(&events);
+        assert_eq!(ending.reason, Reason::Asked);
+        let movie = ending.movie.unwrap();
+        let length = ending.length.0 as f64 / 1e9;
+        println!("{} bytes per second", fs::metadata(&movie).unwrap().len() as f64 / length);
+        let movie = probe(&movie);
+        check(&movie, length, 30.0);
+
+        // Starting the player takes a moment, but always the same.
+        let delays = tones.iter().map(|at| movie.sounds[1].first_above(0.1, *at).unwrap() - at);
+        let delays: Vec<f64> = delays.collect();
+        let least = delays.iter().copied().fold(f64::INFINITY, f64::min);
+        let most = delays.iter().copied().fold(0.0, f64::max);
+        println!("the tones came after {least:.2} to {most:.2} s: {delays:.2?}");
+        assert!(most - least < 0.5, "the sound does not stay in step");
+        let grown = memory[memory.len() - 1] - memory[0];
+        assert!(grown < 50.0, "{grown} MB more than after the first minute");
+    }
+
+    /// The service of macOS that captures.
+    struct Service;
+
+    impl Service {
+        fn signal(signal: &str) {
+            let status = process::Command::new("killall").args([signal, "replayd"]).status();
+            assert!(status.unwrap().success());
+        }
+    }
+
+    impl Drop for Service {
+        fn drop(&mut self) {
+            Self::signal("-CONT");
+        }
+    }
+
+    fn wait_for(events: &Receiver<Event>, wanted: &Event) {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(40) {
+            match events.recv_timeout(Duration::from_secs(10)).unwrap() {
+                event if event == *wanted => {
+                    println!("{event:?} after {:?}", start.elapsed());
+                    return;
+                }
+                Event::Progress(_) => {}
+                event => println!("{event:?}"),
+            }
+        }
+        panic!("no {wanted:?}");
+    }
+
+    #[test]
+    #[ignore = "ends the service of macOS that captures"]
+    fn a_recording_goes_on_after_the_service_has_ended() {
+        let (folder, _keep) = folder("ended");
+        let content = Content::main_display().unwrap();
+        let (recorder, events) = start(content, &folder, Settings::default());
+        thread::sleep(Duration::from_secs(3));
+        Service::signal("-KILL");
+        wait_for(&events, &Event::Interrupted(true));
+        wait_for(&events, &Event::Interrupted(false));
+        thread::sleep(Duration::from_secs(3));
+        recorder.stop();
+        let (ending, _) = finish(&events);
+        assert_eq!(ending.reason, Reason::Asked);
+        check(&probe(&ending.movie.unwrap()), ending.length.0 as f64 / 1e9, 30.0);
+    }
+
+    #[test]
+    #[ignore = "holds up the service of macOS that captures"]
+    fn a_recording_goes_on_after_the_service_did_not_answer() {
+        let (folder, _keep) = folder("forgotten");
+        let content = Content::main_display().unwrap();
+        let (recorder, events) = start(content, &folder, Settings::default());
+        thread::sleep(Duration::from_secs(3));
+        let service = Service;
+        Service::signal("-STOP");
+        wait_for(&events, &Event::Interrupted(true));
+        // One attempt gets no answer.
+        thread::sleep(Duration::from_secs(5));
+        drop(service);
+        wait_for(&events, &Event::Interrupted(false));
+        thread::sleep(Duration::from_secs(3));
+        recorder.stop();
+        let (ending, _) = finish(&events);
+        assert_eq!(ending.reason, Reason::Asked);
+        check(&probe(&ending.movie.unwrap()), ending.length.0 as f64 / 1e9, 30.0);
     }
 
     /// Runs in a process of its own, see below.

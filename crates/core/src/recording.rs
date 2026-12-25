@@ -22,8 +22,9 @@ pub enum Event {
     SystemSound(bool),
     /// The recorded window was closed, or is open again. The sound goes on.
     Window(bool),
-    /// macOS has ended the recording and we try to start it again, or it runs again. The clock
-    /// goes on. The movie shows the last picture and is silent in between.
+    /// macOS has ended or forgotten the recording and we try to start it again, or it runs again.
+    /// The clock goes on. The movie shows the last picture and is silent in between. This also
+    /// comes before the start if macOS takes long to answer.
     Interrupted(bool),
     /// The recording is over. This is the last event.
     Finished(Ending),

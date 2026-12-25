@@ -188,16 +188,52 @@ fn quitting_saves_the_recording_first() {
     let mut d = driver();
     d.click(Action::Choose);
     d.send(Event::Chosen(None));
-    assert_eq!(d.click(Action::Quit), [], "it does not run yet");
-    let started = RecorderEvent::Started { session: None, bytes_per_second: 1 };
-    assert_eq!(d.send(Event::Recorder(started)), [Effect::Stop]);
+    assert_eq!(d.click(Action::Quit), [Effect::Stop], "it does not run yet");
     assert_eq!(d.click(Action::Choose), [], "nothing new begins");
+    let nothing = Ending::nothing(Reason::Asked);
+    let effects = d.send(Event::Recorder(RecorderEvent::Finished(nothing)));
+    assert_eq!(effects.last(), Some(&Effect::Quit));
 
     let mut d = driver();
     d.models([5, 5]);
     d.click(Action::Download(Model::Compact));
     let effects = d.click(Action::Quit);
     assert_eq!(effects, [Effect::StopDownload(Model::Compact), Effect::Quit]);
+}
+
+#[test]
+fn a_start_that_takes_long_can_be_cancelled() {
+    let mut d = driver();
+    d.click(Action::Choose);
+    d.send(Event::Chosen(Some("Zoom".into())));
+    assert!(warnings(&d.app).is_empty(), "normally it takes no time");
+    d.send(Event::Recorder(RecorderEvent::Interrupted(true)));
+    let warning = "macOS has not answered yet. If it asks for a permission, please allow it.";
+    assert_eq!(warnings(&d.app), [warning]);
+
+    // It works after all.
+    let session = PathBuf::from("/s");
+    let started = RecorderEvent::Started { session: Some(session.clone()), bytes_per_second: 1 };
+    let mut later = d.clone();
+    later.send(Event::Recorder(started.clone()));
+    later.send(Event::Recorder(RecorderEvent::Interrupted(false)));
+    assert!(warnings(&later.app).is_empty());
+
+    assert_eq!(d.click(Action::Stop), [Effect::Stop]);
+    let mut too_late = d.clone();
+    let ending = Ending::nothing(Reason::Asked);
+    d.send(Event::Recorder(RecorderEvent::Finished(ending)));
+    assert!(cards(&d.app).is_empty() && sources(&d.app).is_some(), "as before");
+    assert_eq!(d.app.history().iter().count(), 0);
+
+    // The recording had just begun, so there is one.
+    let effects = too_late.send(Event::Recorder(started));
+    assert!(matches!(effects[..], [Effect::Transcribe { .. }]), "{effects:?}");
+    assert!(too_late.app.status().text.is_some(), "still saving");
+    too_late.finish(Reason::Asked, 300, Some(session.clone()));
+    too_late.transcribed(&session, 0);
+    assert!(too_late.app.jobs.iter().next().is_none());
+    assert_eq!(too_late.app.history().iter().count(), 1);
 }
 
 #[test]
