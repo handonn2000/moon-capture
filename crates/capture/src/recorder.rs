@@ -804,16 +804,10 @@ mod tests {
 
     /// No hole in the picture, and everything has the same length.
     fn check(movie: &Probe, length: f64, frame_rate: f64) {
-        println!(
-            "{:?}, {} pictures, {:.3} s, {:?}",
-            movie.size,
-            movie.pictures.len(),
-            movie.length,
-            movie.sounds
-        );
+        println!("{movie:?}");
         assert!((movie.length - length).abs() < 0.04, "{} instead of {length}", movie.length);
         let slots: Vec<i64> =
-            movie.pictures.iter().map(|time| (time * frame_rate).round() as i64).collect();
+            movie.pictures.iter().map(|shown| (shown.at * frame_rate).round() as i64).collect();
         let holes = slots.windows(2).filter(|pair| pair[1] != pair[0] + 1).count();
         assert_eq!((slots[0], holes), (0, 0), "holes in the picture");
         assert!((slots.len() as f64 / frame_rate - length).abs() < 0.07);

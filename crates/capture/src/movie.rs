@@ -436,7 +436,10 @@ mod tests {
     use mooncapture_core::session::Source;
 
     use super::*;
-    use crate::testing::probe;
+    use crate::testing::{Shown, probe};
+
+    /// The two pictures of the test movie.
+    const COLOURS: [[u8; 4]; 2] = [[200, 60, 40, 255], [40, 120, 200, 255]];
 
     /// Writes three seconds: pictures that change every slot, and a tone for each track.
     fn write(path: &Path, codec: Codec, tracks: &[(Track, f32)]) -> Result<(), CaptureError> {
@@ -447,8 +450,8 @@ mod tests {
         let kinds: Vec<Track> = tracks.iter().map(|(track, _)| *track).collect();
         let movie = Movie::create(path, video, &kinds)?;
         let colours = [
-            Picture::plain(size.width, size.height, [200, 40, 40, 255])?,
-            Picture::plain(size.width, size.height, [40, 40, 200, 255])?,
+            Picture::plain(size.width, size.height, COLOURS[0])?,
+            Picture::plain(size.width, size.height, COLOURS[1])?,
         ];
         let (mut slot, mut written) = (0, vec![0; tracks.len()]);
         let limit = Instant::now() + Duration::from_secs(30);
@@ -456,7 +459,7 @@ mod tests {
             assert!(Instant::now() < limit, "stuck at {slot} {written:?}");
             movie.check()?;
             if slot < SLOTS && movie.takes_picture() {
-                movie.add_picture(slot, &colours[usize::from(slot % 2 == 0)])?;
+                movie.add_picture(slot, &colours[usize::from(slot % 2 == 1)])?;
                 slot += 1;
                 if slot == SLOTS {
                     movie.close_picture();
@@ -498,8 +501,12 @@ mod tests {
             assert_eq!(movie.size, (640.0, 360.0));
             assert!((movie.length - 3.0).abs() < 0.03);
             assert_eq!(movie.pictures.len(), 90);
-            for (slot, time) in movie.pictures.iter().enumerate() {
-                assert!((time - slot as f64 / 30.0).abs() < 1e-6, "slot {slot} at {time}");
+            for (slot, picture) in movie.pictures.iter().enumerate() {
+                let Shown { at, colour } = picture;
+                assert!((at - slot as f64 / 30.0).abs() < 1e-6, "slot {slot} at {at}");
+                let wanted = COLOURS[slot % 2];
+                let same = colour.iter().zip(wanted).all(|(a, b)| a.abs_diff(b) < 16);
+                assert!(same, "slot {slot} is {colour:?}, not {wanted:?}");
             }
             assert_eq!(movie.sounds.len(), 3);
             for (i, (sound, (track, loudness))) in movie.sounds.iter().zip(tracks).enumerate() {

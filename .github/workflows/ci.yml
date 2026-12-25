@@ -39,7 +39,7 @@ jobs:
       - run: cargo test --locked
       # The Macs of GitHub have a screen and allow programs to record it.
       - name: Record the screen
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && !cancelled()
         env:
           MOONCAPTURE_KEEP: ${{ runner.temp }}/recordings
         run: |
