@@ -431,7 +431,7 @@ kept up to date here.
 | Phase | Content | State |
 |---|---|---|
 | 0 | Plan, repository, continuous integration | in progress |
-| 1 | Core library | not started |
+| 1 | Core library | done |
 | 2 | Transcriber | not started |
 | 3 | Capture | not started |
 | 4 | Menu-bar app | not started |
@@ -440,19 +440,19 @@ kept up to date here.
 
 ### Phase 0: foundation
 
-- [ ] This plan, decision records, licence and third-party notices
-- [ ] Cargo workspace with shared lints, pinned toolchain
+- [x] This plan, decision records, licence and third-party notices
+- [x] Cargo workspace with shared lints, pinned toolchain
 - [ ] CI: format, lints, tests, licence check, type check for macOS
 
 *Done when* a push runs all checks and they pass.
 
 ### Phase 1: core library
 
-- [ ] `Timeline`, `FrameGrid`
-- [ ] PCM decoding, alignment, resampler, mixer, level meter
-- [ ] Session folder: manifest, audio spool, journal with repair after a crash
-- [ ] Transcript: words, sentences, replacements, echo removal, merge, `.srt`, `.md`
-- [ ] Settings, file names, video size and bit rate, state machine, menu model
+- [x] `Timeline`, `FrameGrid`
+- [x] PCM decoding, alignment, resampler, mixer, level meter
+- [x] Session folder: manifest, audio spool, journal with repair after a crash
+- [x] Transcript: words, sentences, replacements, echo removal, merge, `.srt`, `.md`
+- [x] Settings, file names, video size and bit rate, disk limits
 
 *Done when* unit and property tests pass on Linux, among them: three simulated hours
 with drift, gaps and pauses stay within 20 ms, and a journal cut at any byte is
@@ -482,7 +482,8 @@ from 5.4 with equal length, and a killed recording plays.
 
 ### Phase 4: menu-bar app
 
-- [ ] Status item, menu, settings, English and Vietnamese
+- [ ] State machine and menu model in `core`, English and Vietnamese
+- [ ] Status item, menu, picker, settings
 - [ ] Starting, watching and restarting the transcriber
 - [ ] Recovery at start, notifications, safe quit
 

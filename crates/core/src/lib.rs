@@ -4,6 +4,16 @@
 //! because this crate can be tested on any machine. See `docs/plan.md`, section 4.
 
 pub mod audio;
+pub mod disk;
+pub mod files;
 pub mod frame_grid;
+pub mod journal;
+pub mod locale;
+pub mod naming;
+pub mod session;
+pub mod settings;
+pub mod spool;
 pub mod time;
 pub mod timeline;
+pub mod transcript;
+pub mod video;
