@@ -442,7 +442,7 @@ kept up to date here.
 
 - [x] This plan, decision records, licence and third-party notices
 - [x] Cargo workspace with shared lints, pinned toolchain
-- [ ] CI: format, lints, tests, licence check, type check for macOS
+- [ ] CI: format, lints, tests, licence check, on Linux and macOS
 
 *Done when* a push runs all checks and they pass.
 
@@ -517,9 +517,9 @@ from 5.4 with equal length, and a killed recording plays.
 | Level | What | Where | When |
 |---|---|---|---|
 | Unit and property tests | All of `core`. Segmenter, journal, session loop with a fake recogniser | Linux and macOS, seconds | Every push |
-| Type check for macOS | `capture` and the app compile against the Apple bindings | Linux | Every push |
+| Build for macOS | `capture` and the app compile, link and pass Clippy | macOS | Every push |
 | Model tests | Real model on a two-track recording: resume, echo, accuracy | Any machine with the models, `--ignored` | Before a release, and when `speech` changes |
-| Capture tests | Record the real screen, check tracks, duration, crash recovery | macOS with permissions | Before a release, and when `capture` changes |
+| Capture tests | Record the real screen, check tracks, duration, crash recovery | macOS machines of GitHub, and any Mac with permissions | Every push |
 | Manual checklist | Permissions, picker, devices, meeting apps ([list](manual-test.md)) | A person at a Mac | Before a release |
 | Soak test | 3 hours | A Mac | Before a release |
 
@@ -587,10 +587,12 @@ set aside, not overwritten.
 
 ### 8.4 Continuous integration
 
-- Linux, every push: format, Clippy without warnings, tests, `cargo deny`, type check
-  for `aarch64-apple-darwin`.
-- macOS: started by hand and for version tags only, because minutes on macOS machines
-  use up the free allowance of a private repository about ten times faster.
+The repository is public, so GitHub's standard machines are free, the Macs included.
+
+- Linux, every push: format, Clippy without warnings, tests, `cargo deny`.
+- macOS on Apple silicon, every push: build of everything, Clippy and tests, among them
+  a short real recording. GitHub's Macs allow screen and microphone access.
+- Both the oldest supported macOS and the newest one GitHub offers are used.
 
 ---
 
@@ -612,7 +614,7 @@ set aside, not overwritten.
 
 | Decision | Default until decided |
 |---|---|
-| Licence of MoonCapture | MIT, like BetterCapture. The repository is private, so nothing is published yet |
 | Apple Developer account | None. Ad hoc signature |
 | Name and bundle identifier | MoonCapture, `io.github.handonn2000.mooncapture` |
-| Public or private repository | Private |
+
+Decided: the repository is public and the licence is MIT.

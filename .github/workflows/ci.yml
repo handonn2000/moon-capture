@@ -18,9 +18,13 @@ env:
 
 jobs:
   test:
-    name: Format, lints, tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    name: Lints and tests on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
