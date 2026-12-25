@@ -14,10 +14,26 @@ Vietnamese meetings with English words in them. Nothing is uploaded.
   and writes the transcript while the meeting runs.
 - After "Stop" you find `meeting.mp4`, `meeting.srt` and `meeting.md` next to each other.
 
+## Build and install
+
+There is no release yet, so the app has to be built on a Mac. It needs
+[Rust](https://rustup.rs), CMake (`brew install cmake`) and Xcode's command line tools. With the
+tools of Xcode 26 or newer, the app has Liquid Glass on macOS 26.
+
+```sh
+git clone https://github.com/handonn2000/moon-capture.git
+cd moon-capture
+cargo xtask bundle
+cp -R target/bundle/MoonCapture.app /Applications/
+open /Applications/MoonCapture.app
+```
+
+The first start asks for the permission to record the screen and the microphone, and downloads
+the speech model (557 MB) once. `cargo xtask dmg` makes a disk image.
+
 ## Transcribe a file
 
-The transcriber works on its own, for recordings of any other program. It needs Rust, CMake
-and a C++ compiler to build, and downloads its model (557 MB on a Mac) once.
+The transcriber also works alone, for recordings of any other program:
 
 ```sh
 cargo build --release -p mooncapture-transcriber
@@ -26,17 +42,6 @@ target/release/mooncapture-transcriber file meeting.mp4
 ```
 
 This writes `meeting.srt` and `meeting.md` next to the recording. `--help` shows the options.
-
-## Record without the app
-
-Until the app is there, a small program records the main display on a Mac. The terminal in
-which it runs needs the permissions for the screen and the microphone.
-
-```sh
-cargo run --release -p mooncapture-capture --example record -- ~/Movies/MoonCapture
-```
-
-Enter stops, `p` and Enter pauses. `--help` shows the options.
 
 ## Requirements
 
@@ -48,6 +53,7 @@ Enter stops, `p` and Enter pauses. `--help` shows the options.
 
 - [Implementation plan](docs/plan.md): goals, requirements, architecture, phases, testing, release
 - [Decision records](docs/adr/README.md)
+- [Release checklist](docs/manual-test.md) and [changelog](CHANGELOG.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## Licence

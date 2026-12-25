@@ -417,15 +417,14 @@ and is renamed only when the hash is right. Models are not part of the app bundl
   the recorder, a line from a transcriber), answers with effects (record, start a
   transcriber, tell the user), and describes the icon, the panel, the menu and the windows
   as plain values. The app only draws them, sends back what was clicked and carries out the
-  effects. So every way through the app is tested on Linux, with more than 20 typical moments in both
-  languages, and with the rule that no button may do nothing.
+  effects. So every way through the app is tested on Linux, with more than 20 typical moments
+  in both languages, and with the rule that no button may do nothing.
 - Transcribers and downloads are processes in a group of their own. They go on when the app is
   closed, and the app finds their result at its next start.
 - With the environment variable `MOONCAPTURE_HOME` everything that the app writes goes into
   one folder: settings, models, recordings and logs. For tests next to an app that is in use.
-- `mooncapture --tour FOLDER`, only in builds with the feature `tour`, shows these moments one
-  after the other and takes a picture of each. GitHub's Macs do that after every change of the
-  app and write the pictures into the log of the workflow `Tour`.
+- Builds with the feature `tour` can show themselves. `--tour FOLDER` goes through these moments
+  and takes a picture of each. `--rehearse SCENE FOLDER` uses the app like a person would.
 - Settings are one JSON file. Unknown fields are kept out, missing ones get defaults,
   a broken file is set aside and replaced.
 
@@ -472,8 +471,8 @@ kept up to date here.
 | 1 | Core library | done |
 | 2 | Transcriber | done |
 | 3 | Capture | done, except for a long recording |
-| 4 | Menu-bar app | in progress: what it shows and does is decided and tested |
-| 5 | Packaging and release | not started |
+| 4 | Menu-bar app | built, looks right on macOS 26. Next: the way from click to transcript on a Mac |
+| 5 | Packaging and release | in progress: written, not yet tried on a Mac |
 | 6 | Real meetings, tuning | not started |
 
 ### Phase 0: foundation
@@ -541,10 +540,12 @@ Measured on the machines of GitHub, macOS 15 and 26, with recordings of 5 to 12 
 ### Phase 4: menu-bar app
 
 - [x] State machine, panel, menu and windows as descriptions in `core`, English and Vietnamese
-- [ ] Status item, panel, menu, picker
-- [ ] Settings window, first start
-- [ ] Starting, watching and restarting the transcriber
-- [ ] Recovery at start, notifications, safe quit
+- [x] Status item, panel, menu, picker
+- [x] Settings window, first start
+- [x] Starting, watching and restarting the transcriber
+- [x] Recovery at start, notifications, safe quit
+- [ ] Rehearsal on macOS 15 and 26: first start, recording with a pause, transcript, quit and
+      crash while it records
 
 *Done when* a meeting can be recorded from click to transcript without a terminal.
 
@@ -608,13 +609,17 @@ Measured on the machines of GitHub, macOS 15 and 26, with recordings of 5 to 12 
 ```
 MoonCapture.app/Contents/
   Info.plist
-  MacOS/MoonCapture
-  Helpers/mooncapture-transcriber
-  Resources/AppIcon.icns, THIRD_PARTY_NOTICES.md
+  MacOS/MoonCapture, mooncapture-transcriber
+  Resources/Assets.car, AppIcon.icns       the icon for macOS 26, and for older versions
+  Resources/en.lproj, vi.lproj             the question for the microphone
+  Resources/LICENSES.txt, …                licences of all libraries in the programs
 ```
 
-`Info.plist` has `LSUIElement` (no Dock icon), `LSMinimumSystemVersion` 15.2 and the
-text of the permission questions.
+`cargo xtask bundle` builds it and `cargo xtask dmg` packs it. Both only need what a Rust
+developer on a Mac has. `Info.plist` has `LSUIElement` (no Dock icon) and
+`LSMinimumSystemVersion` 15.2. The icon is made of layers (`AppIcon.icon`), which
+`cargo xtask icon` compiles with Xcode 26. The results are in the repository, so that a build
+does not need Xcode. The workflow `Icon` does the same for people without a Mac.
 
 ### 8.2 Signing
 
@@ -626,6 +631,12 @@ text of the permission questions.
 A Developer ID needs a paid Apple Developer account. Until there is one, releases are
 signed ad hoc, and the README explains how to open them the first time. The release
 workflow signs and notarises as soon as the secrets are set, without a code change.
+
+macOS gives permissions to whoever fulfils the designated requirement of an app. For an ad hoc
+signature this is normally the hash of the program, so the user would have to allow every new
+build again. We ask for the identifier instead. The price: another program on that Mac that
+pretends to have our identifier would get the same permissions. A certificate has neither
+problem.
 
 ### 8.3 Release
 
@@ -652,6 +663,11 @@ The repository is public, so GitHub's standard machines are free, the Macs inclu
 - macOS on Apple silicon, every push: build of everything, Clippy and tests, among them
   a short real recording. GitHub's Macs allow screen and microphone access.
 - Both the oldest supported macOS and the newest one GitHub offers are used.
+- `Tour`, when the look changes: pictures of the app in more than 20 states.
+- `Rehearsal`, when a program changes: the real bundle is used like a person would. It records
+  the screen while the voice of macOS speaks Vietnamese, pauses, stops and checks the words of the
+  transcript. Then it quits and is killed while it records, and has to finish both recordings.
+- `Release`, for version tags: builds, signs and uploads the disk image to a draft.
 
 ---
 
