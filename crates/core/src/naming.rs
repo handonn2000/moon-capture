@@ -7,22 +7,20 @@ use jiff::ZonedDateTime;
 /// Longest title in a file name, in characters.
 const LONGEST: usize = 60;
 
-/// Files that belong together and share a name.
-const EXTENSIONS: [&str; 3] = ["mp4", "srt", "md"];
-
-/// Path for a new movie in `folder`, such as `2026-12-25 14.03 Zoom.mp4`. Neither the movie
-/// nor a transcript with that name exists.
+/// Path for a new movie. Each recording has a folder of its own in `folder`, and the files in it
+/// have the same name, so that they can still be told apart when they are sent to somebody:
+/// `2026-12-25_14.03_Zoom/2026-12-25_14.03_Zoom.mp4`. The folder of the recording does not exist.
 #[must_use]
 pub fn movie_path(folder: &Path, start: &ZonedDateTime, title: &str) -> PathBuf {
-    let stem = format!("{} {}", start.strftime("%Y-%m-%d %H.%M"), clean(title));
-    let stem = stem.trim_end();
+    let stem = format!("{}_{}", start.strftime("%Y-%m-%d_%H.%M"), clean(title));
+    let stem = stem.trim_end_matches('_');
     let mut name = stem.to_owned();
     let mut number = 1;
-    while EXTENSIONS.iter().any(|e| folder.join(format!("{name}.{e}")).exists()) {
+    while folder.join(&name).exists() {
         number += 1;
-        name = format!("{stem} {number}");
+        name = format!("{stem}_{number}");
     }
-    folder.join(format!("{name}.mp4"))
+    folder.join(&name).join(format!("{name}.mp4"))
 }
 
 /// The transcript file with `extension` that belongs to a movie.
@@ -33,7 +31,7 @@ pub fn beside(movie: &Path, extension: &str) -> PathBuf {
     movie.with_file_name(format!("{stem}.{extension}"))
 }
 
-/// Makes a title that every file system accepts.
+/// Makes a title that every file system accepts, without spaces.
 fn clean(title: &str) -> String {
     let safe: String = title
         .chars()
@@ -43,8 +41,8 @@ fn clean(title: &str) -> String {
             c => c,
         })
         .collect();
-    let words = safe.split_whitespace().collect::<Vec<_>>().join(" ");
-    words.chars().take(LONGEST).collect::<String>().trim().to_owned()
+    let words = safe.split_whitespace().collect::<Vec<_>>().join("_");
+    words.chars().take(LONGEST).collect()
 }
 
 #[cfg(test)]
@@ -55,27 +53,32 @@ mod tests {
         "2026-12-25T14:03:11+07:00[Asia/Ho_Chi_Minh]".parse().unwrap()
     }
 
+    /// Name of the folder of a recording, and of the files in it.
     fn name(folder: &Path, title: &str) -> String {
         let path = movie_path(folder, &start(), title);
-        path.file_name().unwrap().to_str().unwrap().to_owned()
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        assert_eq!(path, folder.join(name).join(format!("{name}.mp4")));
+        name.to_owned()
     }
 
     #[test]
     fn names_are_readable_and_safe() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(name(dir.path(), "Zoom"), "2026-12-25 14.03 Zoom.mp4");
-        assert_eq!(name(dir.path(), " Họp: a/b\n*x* "), "2026-12-25 14.03 Họp a b x.mp4");
-        assert_eq!(name(dir.path(), ""), "2026-12-25 14.03.mp4");
-        assert_eq!(name(dir.path(), &"ă".repeat(500)).chars().count(), 17 + 60 + 4);
+        assert_eq!(name(dir.path(), "Zoom"), "2026-12-25_14.03_Zoom");
+        assert_eq!(name(dir.path(), " Họp: a/b\n*x* "), "2026-12-25_14.03_Họp_a_b_x");
+        assert_eq!(name(dir.path(), "Google Chrome"), "2026-12-25_14.03_Google_Chrome");
+        assert_eq!(name(dir.path(), ""), "2026-12-25_14.03");
+        assert_eq!(name(dir.path(), ".."), "2026-12-25_14.03_..", "stays in the folder");
+        assert_eq!(name(dir.path(), &"ă".repeat(500)).chars().count(), 17 + 60);
     }
 
     #[test]
     fn nothing_is_overwritten() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("2026-12-25 14.03 Zoom.srt"), "").unwrap();
-        assert_eq!(name(dir.path(), "Zoom"), "2026-12-25 14.03 Zoom 2.mp4");
-        std::fs::write(dir.path().join("2026-12-25 14.03 Zoom 2.mp4"), "").unwrap();
-        assert_eq!(name(dir.path(), "Zoom"), "2026-12-25 14.03 Zoom 3.mp4");
+        std::fs::create_dir(dir.path().join("2026-12-25_14.03_Zoom")).unwrap();
+        assert_eq!(name(dir.path(), "Zoom"), "2026-12-25_14.03_Zoom_2");
+        std::fs::create_dir(dir.path().join("2026-12-25_14.03_Zoom_2")).unwrap();
+        assert_eq!(name(dir.path(), "Zoom"), "2026-12-25_14.03_Zoom_3");
     }
 
     #[test]

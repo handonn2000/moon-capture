@@ -36,7 +36,7 @@ Folder: `~/Library/Application Support/MoonCapture/Sessions/<start time>/`, mode
   "format": 1,
   "title": "Zoom",
   "started_at": "2026-12-25T14:03:11+07:00[Asia/Ho_Chi_Minh]",
-  "movie": "/Users/me/Movies/MoonCapture/2026-12-25 14.03 Zoom.mp4",
+  "movie": "/Users/me/Movies/MoonCapture/2026-12-25_14.03_Zoom/2026-12-25_14.03_Zoom.mp4",
   "state": "recording",
   "sources": ["system", "microphone"],
   "transcript": {

@@ -244,6 +244,7 @@ impl Movie {
             unsafe { self.writer.cancelWriting() };
         }
         let _ = fs::remove_file(&self.path);
+        remove_folder(&self.path);
     }
 
     fn sound(&self, track: Track) -> Option<&SoundTrack> {
@@ -265,6 +266,13 @@ impl Movie {
 }
 
 /// Adds an input to a writer that has not started.
+/// Removes the folder of a movie that does not exist, unless there is something else in it.
+pub(crate) fn remove_folder(movie: &Path) {
+    if let Some(folder) = movie.parent() {
+        let _ = fs::remove_dir(folder);
+    }
+}
+
 fn add_input(
     writer: &AVAssetWriter,
     kind: &AVMediaType,
@@ -535,7 +543,12 @@ mod tests {
         let size = PixelSize { width: 640, height: 360 };
         let video = Video { size, frame_rate: 30, codec: Codec::Hevc, bit_rate: 1_000_000 };
         Movie::create(&path, video, &[Track::Mix]).unwrap().discard();
-        assert!(!path.exists());
+        assert!(!folder.path().join("new").exists());
+        // What the user has put there stays.
+        let movie = Movie::create(&path, video, &[Track::Mix]).unwrap();
+        fs::write(folder.path().join("new/notes.txt"), "").unwrap();
+        movie.discard();
+        assert!(!path.exists() && folder.path().join("new/notes.txt").exists());
         assert!(Movie::create(Path::new("/dev/null/a.mp4"), video, &[]).is_err());
     }
 }
