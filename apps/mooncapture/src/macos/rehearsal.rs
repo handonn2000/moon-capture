@@ -55,7 +55,7 @@ pub(super) fn begin() {
             Some("crash") => crash(folder.as_ref()),
             Some("next-start") => next_start(folder.as_ref()),
             Some("hidden-icon") => hidden_icon(folder.as_ref()),
-            Some("update") => update(folder.as_ref()),
+            Some("update") => update(),
             _ => {
                 Err("The scenes are first-start, quit, crash, next-start, hidden-icon, update."
                     .into())
@@ -148,11 +148,11 @@ fn hidden_icon(folder: &Path) -> Result {
     on_main(|program| program.send(Event::Clicked(Action::Quit)))
 }
 
-/// Installs a new version, which ends the app.
-fn update(folder: &Path) -> Result {
+/// Installs a new version, which ends the app. Without pictures, because macOS has opened this app
+/// and it may not record the screen.
+fn update() -> Result {
     wait("a new version", SOON, |program| has_button(program, &Action::Update))?;
     open_panel()?;
-    picture(folder, "1-update")?;
     press(Action::Update)?;
     thread::sleep(START);
     let seen = on_main(|program| format!("{:?}", program.app().panel(&ZonedDateTime::now())))?;

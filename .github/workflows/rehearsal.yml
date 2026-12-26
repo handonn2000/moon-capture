@@ -107,7 +107,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mkdir "$RUNNER_TEMP/pictures"
-          for picture in "$RUNNER_TEMP"/{first,quit,crash,hidden,update}/*.png; do
+          for picture in "$RUNNER_TEMP"/{first,quit,crash,hidden}/*.png; do
             [ -e "$picture" ] || continue
             cp "$picture" "$RUNNER_TEMP/pictures/$(basename "$(dirname "$picture")")-$(basename "$picture")"
           done
