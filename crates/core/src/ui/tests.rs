@@ -683,6 +683,9 @@ fn a_new_version_is_installed_with_one_click() {
     d.send(newest("9.0.0"));
     assert_eq!(cards(&d.app), ["MoonCapture 9.0.0 is available"]);
     assert!(sources(&d.app).is_some(), "nothing urgent");
+    d.send(Event::System(System { screen: false, ..Driver::system() }));
+    assert_eq!(cards(&d.app).len(), 2, "it may also help whoever cannot record");
+    d.send(Event::System(Driver::system()));
     d.click(Action::Dismiss(News::Update));
     d.send(newest("9.0.0"));
     assert!(cards(&d.app).is_empty(), "once is enough");

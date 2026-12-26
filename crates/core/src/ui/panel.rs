@@ -103,6 +103,7 @@ impl App {
                     buttons: vec![button(text.open_system_settings(), Action::AllowScreen)],
                     close: None,
                 });
+                blocks.extend(self.updates.card(text));
                 blocks.push(self.sources());
             }
         }
