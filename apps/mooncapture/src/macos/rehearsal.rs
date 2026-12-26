@@ -55,7 +55,11 @@ pub(super) fn begin() {
             Some("crash") => crash(folder.as_ref()),
             Some("next-start") => next_start(folder.as_ref()),
             Some("hidden-icon") => hidden_icon(folder.as_ref()),
-            _ => Err("The scenes are first-start, quit, crash, next-start, hidden-icon.".into()),
+            Some("update") => update(folder.as_ref()),
+            _ => {
+                Err("The scenes are first-start, quit, crash, next-start, hidden-icon, update."
+                    .into())
+            }
         });
         if let Err(error) = result {
             eprintln!("{error}");
@@ -142,6 +146,17 @@ fn hidden_icon(folder: &Path) -> Result {
         return Err("The panel does not say that the icon is hidden.".into());
     }
     on_main(|program| program.send(Event::Clicked(Action::Quit)))
+}
+
+/// Installs a new version, which ends the app.
+fn update(folder: &Path) -> Result {
+    wait("a new version", SOON, |program| has_button(program, &Action::Update))?;
+    open_panel()?;
+    picture(folder, "1-update")?;
+    press(Action::Update)?;
+    thread::sleep(START);
+    let seen = on_main(|program| format!("{:?}", program.app().panel(&ZonedDateTime::now())))?;
+    Err(format!("The app was not updated: {seen}"))
 }
 
 /// Begins to record the screen.

@@ -31,6 +31,7 @@ use mooncapture_core::{
     session::Session,
     settings::{Appearance, Microphone, Settings},
     ui::{Action, App, Change, Control, Effect, Event, History, Order, Page, Places, System},
+    update::{News as UpdaterNews, Updater, Version, Waiting},
 };
 use objc2::{MainThreadMarker, rc::Retained, runtime::ProtocolObject};
 use objc2_app_kit::{
@@ -131,6 +132,8 @@ pub(super) struct Program {
     content: RefCell<Option<Content>>,
     recorder: RefCell<Option<Recorder>>,
     pub(super) children: Children,
+    updater: Option<Updater>,
+    update: RefCell<Option<Waiting>>,
     meter: RefCell<Option<(Microphone, Meter)>>,
     appearance: Cell<Appearance>,
     mtm: MainThreadMarker,
@@ -261,6 +264,7 @@ impl Program {
         let log = folders.logs.join("transcriber.log");
         log::make_room(&log);
         let program = env::current_exe().unwrap_or_default();
+        let updater = Updater::new(&program, folders.logs.join("update.log"));
         let program = program.with_file_name("mooncapture-transcriber");
         let helper = Helper { program, data: folders.data.clone(), log };
         let program = Self {
@@ -283,6 +287,8 @@ impl Program {
             content: RefCell::default(),
             recorder: RefCell::default(),
             children: Children::new(helper),
+            updater,
+            update: RefCell::default(),
             meter: RefCell::default(),
             appearance: Cell::default(),
             mtm,
@@ -496,7 +502,30 @@ impl Program {
             Effect::Later(pause, timer) => {
                 later(pause, move |program| program.send(Event::Timer(timer)));
             }
+            Effect::LookForUpdate => {
+                if let Some(updater) = &self.updater {
+                    updater.look(updater_said);
+                }
+            }
+            Effect::Update(version) => self.update(version),
+            Effect::FinishUpdate => {
+                if let Some(update) = &mut *self.update.borrow_mut() {
+                    report("answer to the update", update.go());
+                }
+            }
             Effect::Quit => self.quit(),
+        }
+    }
+
+    fn update(&self, version: Version) {
+        let Some(updater) = &self.updater else { return };
+        match updater.install(version, updater_said) {
+            // The script notices the end of the app because this stays open until then.
+            Ok(update) => drop(self.update.replace(Some(update))),
+            Err(error) => {
+                tracing::error!(%error, "the update does not start");
+                updater_said(UpdaterNews::Failed);
+            }
         }
     }
 
@@ -650,6 +679,10 @@ impl Program {
     pub(super) fn hide_icon(&'static self) {
         self.icon.hide();
     }
+}
+
+fn updater_said(news: UpdaterNews) {
+    post(move |program| program.send(Event::Updater(news)));
 }
 
 /// Does something on the main thread after a while.

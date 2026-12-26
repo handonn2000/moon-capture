@@ -43,7 +43,8 @@ Every recording gets a folder of its own, such as `2026-12-26_21.07_Zoom`. In it
 
 **Private by design**
 - Speech is recognised on your Mac, and also works offline. The only download is the speech model
-- The app itself has no network code at all
+- The app itself has no network code. A small script asks GitHub for new versions, and you can turn
+  that off
 
 **A transcript that knows who is talking**
 - "Me" and "Others" are kept apart, because your microphone has a track of its own
@@ -65,6 +66,7 @@ Every recording gets a folder of its own, such as `2026-12-26_21.07_Zoom`. In it
 **At home on the Mac**
 - A small native app, written in Rust with AppKit, with Liquid Glass on macOS 26 and newer
 - In English and Vietnamese, light and dark
+- Says when there is a new version, and installs it with one click
 
 ## Measured, not promised
 
@@ -90,8 +92,7 @@ curl -fsSL https://raw.githubusercontent.com/handonn2000/moon-capture/main/insta
 ```
 
 It downloads the newest [release](https://github.com/handonn2000/moon-capture/releases), checks it,
-copies the app to Applications and opens it. It never asks for your password. The same command
-updates the app. You can [read the script](install.sh) first.
+copies the app to Applications and opens it. It never asks for your password. You can [read the script](install.sh) first.
 
 ### With the disk image
 
@@ -100,6 +101,12 @@ and drag MoonCapture to Applications. macOS refuses to open it the first time, b
 not notarised by Apple, which needs a paid developer account. Then go to System Settings > Privacy
 & Security and click "Open Anyway". The command above does not lead to this question, so use it
 only if you trust this repository.
+
+### Updates
+
+From the version after 0.1.1 on, MoonCapture looks for new versions by itself. Click "Update" in the
+panel, and it downloads the new version, checks it and opens again. It never does so while it
+records. To turn this off, go to Settings > General. The command above updates the app as well.
 
 ### First start
 

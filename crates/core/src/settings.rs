@@ -201,6 +201,8 @@ pub struct Settings {
     pub locale: Option<Locale>,
     /// Colours of the app.
     pub appearance: Appearance,
+    /// Whether to look for new versions of the app.
+    pub updates: bool,
     /// Whether the user has seen the window of the first start.
     pub welcomed: bool,
     /// Whether macOS has shown its question about the screen. It does so only once.
@@ -226,6 +228,7 @@ impl Default for Settings {
             replacements: Vec::new(),
             locale: None,
             appearance: Appearance::default(),
+            updates: true,
             welcomed: false,
             asked_for_screen: false,
         }

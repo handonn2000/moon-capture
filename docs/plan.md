@@ -48,7 +48,7 @@ It follows the capture design of [BetterCapture](https://github.com/jsattler/Bet
 | G2 | A crash or power loss does not lose the meeting | After `kill -9`, the video plays up to at most 10 s before the kill, and no finished transcript line is lost |
 | G3 | The transcript is ready when the meeting ends | At most 60 s after "Stop", for a recording of any length |
 | G4 | It runs on an ordinary Mac | Transcriber uses at most 1 GB of memory with the default model, app at most 200 MB while recording |
-| G5 | Meeting content stays on the machine | The app has no network code. The transcriber connects only to download a model that the user asked for |
+| G5 | Meeting content stays on the machine | The app has no network code. The transcriber connects only to download a model that the user asked for, and `install.sh` only for new versions of the app |
 
 ### 1.4 Not in scope for v0.1
 
@@ -83,6 +83,7 @@ so that a later version is not blocked.
 | F16 | Show the sound level of both sources, so that a wrong microphone is noticed early | Should |
 | F17 | Switch the own microphone off and on while recording. Muting in the meeting app does not mute what MoonCapture hears | Must |
 | F18 | Mute the recorded app on this Mac while the recording keeps its sound. It can be heard again when the recording ends, however it ends | Should |
+| F19 | Say when there is a new version and install it with one click, never while recording. The user can turn this off | Should |
 
 ### 2.2 Non-functional
 
@@ -469,6 +470,13 @@ and is renamed only when the hash is right. Models are not part of the app bundl
   one folder: settings, models, recordings and logs. For tests next to an app that is in use.
 - Builds with the feature `tour` can show themselves. `--tour FOLDER` goes through these moments
   and takes a picture of each. `--rehearse SCENE FOLDER` uses the app like a person would.
+- **New versions (F19).** `core::update` has `install.sh` inside and runs it, so there is one way to
+  install. At the start and every six hours it asks for the newest release. If that is newer, the
+  panel and the menu offer it. After the click the script downloads and checks everything while
+  the app still runs, and says when it is ready. Only then the app tells it to go on and ends. The
+  script waits for that end, replaces the app and opens it again. If a recording has begun in the
+  meantime, nothing happens until the user clicks once more. If the app ends for any other reason,
+  the script gives up and nothing changes.
 - Settings are one JSON file. Unknown fields are kept out, missing ones get defaults,
   a broken file is set aside and replaced.
 
@@ -493,12 +501,17 @@ and is renamed only when the hash is right. Models are not part of the app bundl
 | App crashes | The transcriber finishes the audio on disk. At the next start the app reports the recovered recording |
 | Transcriber crashes | Started again, up to five times, and goes on after the last segment. From the third time on without the graphics processor. Then the user decides: again, or no transcript |
 | Model missing | The recording and its audio are kept. The transcript is written once the model is there, or another one is chosen |
+| A new version cannot be downloaded, is damaged, or macOS does not let us replace the app | The app goes on as it is. The panel says so and offers to try again |
 | Mac sleeps after the meeting | The transcriber goes on when it wakes up |
 
 ### 5.12 Security and privacy
 
 - The app has no networking code. The transcriber connects to `huggingface.co` only
   for `models pull`, over TLS, and checks the SHA-256 of every file.
+- `install.sh`, started by the app, connects to `github.com` to ask for the newest version, unless
+  the user has turned that off, and to download it after a click. It sends nothing about the user.
+  Its SHA-256 comes from the same place as the disk image, so it finds damage and not an attack:
+  whoever can change our releases can change what is installed, as with `curl … | sh`.
 - The session folder is created with mode 0700. Its audio is deleted when the
   transcript is written.
 - Hardened runtime, with one entitlement: audio input.
@@ -600,6 +613,7 @@ Measured on the machines of GitHub, macOS 15 and 26:
 - [x] Starting, watching and restarting the transcriber
 - [x] Recovery at start, notifications, safe quit
 - [x] Muting the recorded app for the user, a folder for each recording
+- [x] Update from within the app. It needs a published release to find anything
 - [ ] Rehearsal on macOS 15, 26 and 27: first start, recording with a pause, transcript, quit and
       crash while it records
 
@@ -706,7 +720,8 @@ problem.
    `install.sh` installs this version from then on.
 
 `install.sh` is for people who install with `curl`. It takes the disk image of the newest published
-release, compares the SHA-256 and copies the app. macOS does not mark files from `curl` as
+release, compares the SHA-256 and copies the app. The app uses the same script for its updates, with
+the copy that it was built with. So the names of the files in a release must stay as they are. macOS does not mark files from `curl` as
 downloaded, so Gatekeeper does not ask. The README says so.
 
 Versions follow Semantic Versioning. The session folder, the settings and the journal
@@ -716,7 +731,7 @@ it cannot.
 **Going back:** the previous `.dmg` stays available. Settings of a newer version are
 set aside, not overwritten.
 
-**Later:** a Homebrew cask, and updates from within the app.
+**Later:** a Homebrew cask.
 
 ### 8.4 Continuous integration
 
@@ -729,7 +744,7 @@ The repository is public, so GitHub's standard machines are free, the Macs inclu
 - `Rehearsal`, when a program changes: the real bundle is used like a person would. It records
   the screen while the voice of macOS speaks Vietnamese, pauses, stops and checks the words of the
   transcript. Then it quits and is killed while it records, and has to finish both recordings.
-  It also takes pictures of the app in more than 20 states.
+  It also updates the app from within, and takes pictures of it in more than 20 states.
 - `Long recording`, by hand: records for as many minutes as one asks for.
 - `Release`, by hand: builds, signs and uploads the disk image to a draft.
 

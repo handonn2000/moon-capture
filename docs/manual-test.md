@@ -25,6 +25,9 @@ rm -r ~/Library/Application\ Support/MoonCapture   # settings, history, models
 - [ ] Open the copy on the disk image while the other one runs: there is still one icon, and
       its panel opens
 
+- [ ] With an older version and a newer release: the panel offers the new version. One click, and the
+      app closes and opens again as the new one, still with all permissions
+
 ## 2. Record
 
 - [ ] A window of Zoom, with the sound of Zoom only. Music from another app is not in the file
