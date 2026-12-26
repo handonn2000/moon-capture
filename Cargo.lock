@@ -843,7 +843,7 @@ dependencies = [
 
 [[package]]
 name = "mooncapture"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2",
  "dispatch2",
@@ -862,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "mooncapture-capture"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "block2",
  "dispatch2",
@@ -887,7 +887,7 @@ dependencies = [
 
 [[package]]
 name = "mooncapture-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "jiff",
  "proptest",
@@ -900,7 +900,7 @@ dependencies = [
 
 [[package]]
 name = "mooncapture-speech"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake2",
  "jiff",
@@ -921,7 +921,7 @@ dependencies = [
 
 [[package]]
 name = "mooncapture-transcriber"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "mooncapture-core",
@@ -2781,7 +2781,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "serde",
