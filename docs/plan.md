@@ -316,12 +316,17 @@ HEVC gives about 3 Mbit/s.
 
 ### 5.5 Capture sources
 
-- One `SCStream` with the content that the user picked: picture and microphone, and
-  system sound if the picked content is a display or only the chosen app is wanted.
-- If a window or app is picked but all system sound is wanted, a second `SCStream`
-  records the sound of the whole Mac with a 2×2 pixel picture that is thrown away.
-  Audio in ScreenCaptureKit is scoped by the picture filter, so one stream cannot do
-  both. This is BetterCapture's approach.
+- One `SCStream` with the content that the user picked: picture and microphone.
+- A second `SCStream` for the sound of the Mac, with a 2×2 pixel picture that is thrown
+  away. Audio in ScreenCaptureKit is scoped by the picture filter, so this stream has the
+  picked content if only the chosen app is wanted, and the display if all sound is wanted.
+- On macOS 26 a stream can lose a program: it delivers zeros although the program can be
+  heard, until there is a new stream. On the machines of GitHub this happens after 70 to 83 s
+  of a tone, and [people with real Macs](https://obsproject.com/forum/threads/macos-screen-capture-audio-stops-after-10-minutes-of-recording.196331/)
+  see something like it after ten minutes. So the stream for the sound is replaced after 5 s
+  of nothing but zeros, then after 10 s and so on, up to 60 s. Picture and microphone do not
+  notice. This does not help if another program plays at the same time and all sound of the
+  Mac is recorded, because then there are no zeros.
 - MoonCapture's own sounds are excluded.
 - A stream always starts without the microphone, which joins right after it. If something is
   wrong with a microphone, the picture and the other side must not wait for it.
@@ -335,8 +340,7 @@ HEVC gives about 3 Mbit/s.
   that appears later, or another loudspeaker, gets a further tap. They belong to our process, so
   macOS removes them when we end or crash.
 - No tap is removed while we record. When the user wants to hear the app again, we only stop
-  reading. On macOS 26, ScreenCaptureKit sometimes delivers silence for a program after a tap of
-  it was removed, until the stream is started again.
+  reading.
 - A browser is one app: muting it mutes all its tabs.
 
 ### 5.6 Recorder thread

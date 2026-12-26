@@ -15,6 +15,7 @@ The first version.
 - A folder for each recording, such as `2026-12-26_21.07_Zoom`, with the movie and its transcript
 - Movies that play even if the app was killed, up to the last ten seconds
 - Recordings that go on by themselves when macOS ends or forgets them
+- The sound comes back by itself when macOS 26 loses the recorded app
 - Transcripts for Vietnamese with English words and for English, written on the Mac while the
   meeting runs, as subtitles (`.srt`) and as text (`.md`)
 - "Me" and "Others" in the transcript, without the echo of loudspeakers
