@@ -74,6 +74,9 @@ fn first_start(folder: &Path) -> Result {
     picture(folder, "1-first-start")?;
     press(Action::Begin)?;
     wait("no window", SOON, |program| program.windows().is_empty())?;
+    // The app hides now, and a panel that opens at the same moment would go with it. Nobody clicks
+    // that fast.
+    thread::sleep(Duration::from_secs(1));
 
     record(folder)?;
     say(BEFORE)?;
