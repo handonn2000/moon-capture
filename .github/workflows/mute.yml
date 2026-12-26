@@ -49,10 +49,19 @@ jobs:
               insert or ignore into access select * from t;"
           done
           sudo killall tccd
-          sleep 5 # Until it is back, nothing is allowed.
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: SwitchAudioSource -t output -s "BlackHole 2ch"
+      # After that change, macOS sometimes refuses to record the screen for a while.
+      - name: Wait until macOS allows to record
+        run: |
+          for attempt in 1 2 3 4 5; do
+            cargo test --locked -p mooncapture-capture -- --ignored \
+              --exact stream::tests::a_microphone_can_join_a_running_stream && exit
+            echo "refused, attempt $attempt"
+            sleep 10
+          done
+          exit 1
       - name: Mute a program
         env:
           MOONCAPTURE_LOUDSPEAKER: BlackHole 2ch
