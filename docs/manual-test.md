@@ -34,6 +34,9 @@ rm -r ~/Library/Application\ Support/MoonCapture   # settings, history, models
 - [ ] The movie has no window of MoonCapture in it
 - [ ] Pause and resume. The clock stands still, the movie has no gap and stays in sync
 - [ ] Mute. The own voice is silent in the movie, the others are not
+- [ ] Mute the recorded app next to "Others". Nothing is heard from it, music from another app is,
+      and the movie and the transcript have its sound. Try Zoom, Chrome and Safari
+- [ ] The app is heard again after the switch, after "Stop and Save", and after `kill -9`
 - [ ] The levels move while somebody speaks
 - [ ] "Stop sharing" in the menu bar of macOS ends the recording and saves it
 

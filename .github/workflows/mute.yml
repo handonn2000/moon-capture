@@ -1,0 +1,61 @@
+# Mutes a program while it is recorded, and checks that the movie has its sound, that the
+# loudspeaker does not, and that it can be heard again, also after a crash. On macOS 27, where we
+# cannot give the permission, it checks that the movie has the sound while macOS asks for it.
+name: Muted app
+
+on:
+  pull_request:
+    paths:
+      - crates/capture/src/mute.rs
+      - .github/workflows/mute.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mute-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mute:
+    name: Muted app on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, test: a_muted_app_is_recorded_but_not_heard }
+          - { os: macos-26, test: a_muted_app_is_recorded_but_not_heard }
+          # The only label with macOS 27.
+          - { os: xcode-27, test: an_app_is_recorded_while_macos_asks_for_the_permission_to_mute }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # A loudspeaker that is a microphone as well, so that we know what would be heard.
+      - run: brew install --cask blackhole-2ch && brew install switchaudio-osx && sudo killall coreaudiod
+      # GitHub allows its Macs to record the screen and the microphone, but not the sound of
+      # programs. macOS would ask, and nobody is there to answer.
+      - name: Allow the recording of sound
+        if: matrix.os != 'xcode-27'
+        run: |
+          for folder in "$HOME/Library" /Library; do
+            sudo sqlite3 "$folder/Application Support/com.apple.TCC/TCC.db" "
+              create temp table t as select * from access where service = 'kTCCServiceScreenCapture';
+              insert into t select * from access where service = 'kTCCServiceMicrophone';
+              update t set service = 'kTCCServiceAudioCapture';
+              insert or ignore into access select * from t;"
+          done
+          sudo killall tccd
+          sleep 5 # Until it is back, nothing is allowed.
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: SwitchAudioSource -t output -s "BlackHole 2ch"
+      - name: Mute a program
+        env:
+          MOONCAPTURE_LOUDSPEAKER: BlackHole 2ch
+        run: >
+          cargo test --locked -p mooncapture-capture -- --ignored --nocapture
+          --exact recorder::tests::${{ matrix.test }}

@@ -32,8 +32,8 @@ curl -fsSL https://raw.githubusercontent.com/handonn2000/moon-capture/main/insta
 
 ## What you get
 
-After "Stop and Save", three files lie next to each other: the movie (`.mp4`), subtitles for it
-(`.srt`) and a text to read and search (`.md`). For example:
+Every recording gets a folder of its own, such as `2026-12-26_21.07_Zoom`. In it are the movie
+(`.mp4`), subtitles for it (`.srt`) and a text to read and search (`.md`). For example:
 
 > **00:00:03 Người khác:** Chào mọi người, hôm nay mình review lại roadmap quý một nhé.
 >
@@ -55,6 +55,8 @@ After "Stop and Save", three files lie next to each other: the movie (`.mp4`), s
 **Recording that you can rely on**
 - One window, one app or the whole screen. The sound of all apps, of one app, or none
 - Pause, mute yourself and change the microphone while it records
+- Mute the recorded app for yourself, and listen to something else. The movie and the transcript
+  keep its sound
 - Up to 60 pictures per second, HEVC or H.264, Full HD up to the full size of the screen
 - If the app is killed, the movie still plays, up to the last ten seconds. The transcript is
   finished at the next start
@@ -119,6 +121,8 @@ This is version 0.1, and it is young.
   [tell us](https://github.com/handonn2000/moon-capture/issues) what goes wrong
 - "Others" is everybody else together. It does not tell them apart
 - Headphones give the best transcript
+- Zoom closes and opens windows during a meeting. Choose "Share All Application Windows" and not one
+  window, so that the picture does not stop
 - There are no live captions, summaries or keyboard shortcuts yet. See [what comes
   next](docs/plan.md#32-later-in-this-order)
 - Ask the people in your meeting before you record them

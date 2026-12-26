@@ -142,6 +142,8 @@ pub enum Effect {
     /// As above.
     Mute(bool),
     /// As above.
+    MuteApp(bool),
+    /// As above.
     UseMicrophone(Microphone),
     /// As above.
     Stop,
@@ -238,6 +240,8 @@ enum Phase {
 #[derive(Clone, Debug, PartialEq)]
 struct Live {
     title: String,
+    /// Whether an app is recorded and not a screen.
+    is_app: bool,
     started_at: ZonedDateTime,
     movie: PathBuf,
     session: Option<PathBuf>,
@@ -249,6 +253,9 @@ struct Live {
     /// Whether the microphone has ever sent anything, and since when we wait for it.
     works: bool,
     quiet_since: RecordingTime,
+    /// Whether the user does not hear the recorded app, and whether macOS has refused that.
+    app_muted: bool,
+    cannot_mute: bool,
     interrupted: bool,
     window_closed: bool,
     no_system_sound: bool,
@@ -455,7 +462,11 @@ impl App {
     fn click(&mut self, action: Action) -> Vec<Effect> {
         match action {
             Action::Choose | Action::RecordScreen => self.choose(action),
-            Action::Pause | Action::Resume | Action::Mute(_) | Action::Stop => self.steer(action),
+            Action::Pause
+            | Action::Resume
+            | Action::Mute(_)
+            | Action::MuteApp(_)
+            | Action::Stop => self.steer(action),
             Action::Set(change) => self.change(change),
             Action::Open(path) => {
                 self.done = None;
@@ -577,6 +588,7 @@ impl App {
         if self.is_recording() || self.quitting {
             return Vec::new();
         }
+        let is_app = app.is_some();
         let title = app.unwrap_or_else(|| self.text().whole_screen().to_owned());
         let movie = movie_path(&self.folder(), now, &title);
         let settings = self.effective_settings();
@@ -596,6 +608,7 @@ impl App {
         self.done = None;
         self.phase = Phase::Starting(Live {
             title,
+            is_app,
             started_at: now.clone(),
             movie: movie.clone(),
             session: None,
@@ -605,6 +618,8 @@ impl App {
             switched_off: false,
             works: false,
             quiet_since: RecordingTime::ZERO,
+            app_muted: false,
+            cannot_mute: false,
             interrupted: false,
             window_closed: false,
             no_system_sound: false,
@@ -634,6 +649,12 @@ impl App {
                 live.switched_off = false;
                 vec![Effect::Mute(muted)]
             }
+            Action::MuteApp(muted) if live.is_app => {
+                live.app_muted = muted;
+                live.cannot_mute = false;
+                vec![Effect::MuteApp(muted)]
+            }
+            Action::MuteApp(_) => Vec::new(),
             _ => {
                 self.phase = Phase::Stopping(live.clone());
                 vec![Effect::Stop]
@@ -764,6 +785,10 @@ impl App {
             }
             RecorderEvent::Interrupted(interrupted) => {
                 self.with_live(|live| live.interrupted = interrupted);
+                Vec::new()
+            }
+            RecorderEvent::CannotMute(_) => {
+                self.with_live(|live| (live.app_muted, live.cannot_mute) = (false, true));
                 Vec::new()
             }
             RecorderEvent::Window(open) => {

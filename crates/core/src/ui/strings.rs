@@ -82,8 +82,9 @@ texts! {
         "macOS vừa ngắt việc ghi. App đang tự nối lại.";
     no_system_sound: "The sound of the Mac cannot be recorded right now. MoonCapture keeps trying.",
         "Chưa thu được tiếng của máy. App đang thử lại.";
-    window_closed: "The window is closed. The sound is still recorded.",
-        "Cửa sổ đã đóng. Tiếng vẫn được ghi.";
+    window_closed: "The window is closed or hidden, so the picture stands still. The sound is still \
+        recorded.",
+        "Cửa sổ đã đóng hoặc đang bị ẩn nên hình đứng yên. Tiếng vẫn được ghi.";
 
     icon_hidden: "macOS hides the icon, usually because the menu bar is full. Open MoonCapture \
         again to see this panel.",
@@ -218,6 +219,52 @@ impl Text {
     #[must_use]
     pub fn recording(self, title: &str) -> String {
         format!("{} {title}", self.0.pick("Recording", "Đang ghi"))
+    }
+
+    /// The switch that only changes what the user hears.
+    #[must_use]
+    pub fn mute_app(self, title: &str, mute: bool) -> String {
+        match (self.0, mute) {
+            (Locale::En, true) => format!("Mute {title} for Me"),
+            (Locale::En, false) => format!("Unmute {title} for Me"),
+            (Locale::Vi, true) => format!("Tắt tiếng {title} ở loa"),
+            (Locale::Vi, false) => format!("Bật lại tiếng {title} ở loa"),
+        }
+    }
+
+    /// The recording is not affected, which is the first question that users have.
+    #[must_use]
+    pub fn app_muted(self, title: &str) -> String {
+        match self.0 {
+            Locale::En => format!("{title} is muted for you, not in the recording"),
+            Locale::Vi => format!("Loa đang tắt tiếng {title}, video vẫn có tiếng"),
+        }
+    }
+
+    /// Both switches are off.
+    #[must_use]
+    pub fn both_muted(self, title: &str) -> String {
+        match self.0 {
+            Locale::En => format!("Your microphone is off, {title} is muted for you"),
+            Locale::Vi => format!("Micro đang tắt, loa đang tắt tiếng {title}"),
+        }
+    }
+
+    /// macOS has refused to mute the app.
+    #[must_use]
+    pub fn cannot_mute(self, title: &str) -> String {
+        match self.0 {
+            Locale::En => format!(
+                "macOS does not let MoonCapture mute {title}. In System Settings › Privacy & \
+                Security › Screen & System Audio Recording, turn on MoonCapture under \
+                \u{201c}System Audio Recording Only\u{201d}."
+            ),
+            Locale::Vi => format!(
+                "macOS chưa cho app tắt tiếng {title}. Trong Cài đặt hệ thống › Quyền riêng tư & \
+                Bảo mật › Bản ghi âm thanh hệ thống & màn hình, bật MoonCapture ở phần chỉ ghi \
+                âm thanh hệ thống."
+            ),
+        }
     }
 
     /// Below the clock. `time` is a time of the day.

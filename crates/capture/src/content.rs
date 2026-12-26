@@ -41,6 +41,8 @@ pub struct Content {
     filter: Retained<SCContentFilter>,
     kind: Kind,
     app: Option<String>,
+    /// Number of its process.
+    process: Option<i32>,
     /// Size in points, and pixels for each point.
     width: f64,
     height: f64,
@@ -104,7 +106,7 @@ impl Content {
             )
         };
         // The filter lists the apps that it leaves out as well.
-        Ok(Self { kind: Kind::Display, app: None, ..Self::new(&filter) })
+        Ok(Self { kind: Kind::Display, app: None, process: None, ..Self::new(&filter) })
     }
 
     /// The windows that are on the screen, the one in front first.
@@ -163,6 +165,8 @@ impl Content {
             filter: filter.clone(),
             kind,
             // SAFETY: only reads.
+            process: app.as_ref().map(|app| unsafe { app.processID() }),
+            // SAFETY: only reads.
             app: app.map(|app| unsafe { app.applicationName() }.to_string()),
             width: bounds.size.width,
             height: bounds.size.height,
@@ -180,6 +184,11 @@ impl Content {
     #[must_use]
     pub fn app(&self) -> Option<&str> {
         self.app.as_deref()
+    }
+
+    /// Number of the process of the app.
+    pub(crate) fn process(&self) -> Option<i32> {
+        self.process
     }
 
     /// Size of the movie.
