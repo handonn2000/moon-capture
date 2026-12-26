@@ -20,8 +20,10 @@ pub enum Event {
     Progress(Progress),
     /// The sound of the Mac is no longer recorded, or is recorded again.
     SystemSound(bool),
-    /// The recorded window was closed, or is open again. The sound goes on.
+    /// The recorded window was closed or hidden, or is there again. The sound goes on.
     Window(bool),
+    /// The recorded app can still be heard, because macOS does not mute it.
+    CannotMute(CaptureError),
     /// macOS has ended or forgotten the recording and we try to start it again, or it runs again.
     /// The clock goes on. The movie shows the last picture and is silent in between. This also
     /// comes before the start if macOS takes long to answer.

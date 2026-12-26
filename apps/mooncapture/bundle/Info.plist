@@ -37,6 +37,8 @@
 	<true/>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>MoonCapture needs the sound of an app to mute it on this Mac while the recording keeps it. The sound stays on this Mac.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

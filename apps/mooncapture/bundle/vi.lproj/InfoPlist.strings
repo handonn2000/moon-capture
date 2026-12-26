@@ -1,1 +1,2 @@
+"NSAudioCaptureUsageDescription" = "MoonCapture cần nhận tiếng của app để tắt tiếng app đó ở loa mà bản ghi vẫn có tiếng. Tiếng nói không rời khỏi máy này.";
 "NSMicrophoneUsageDescription" = "MoonCapture ghi tiếng của bạn trên một đường riêng, nhờ vậy transcript biết ai đang nói. Tiếng nói không rời khỏi máy này.";

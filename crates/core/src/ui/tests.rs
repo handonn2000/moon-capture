@@ -72,7 +72,10 @@ fn a_meeting_from_the_first_click_to_the_transcript() {
     assert_eq!(d.click(Action::Choose), [Effect::ClosePanel, Effect::OpenPicker]);
     let effects = d.send(Event::Chosen(Some("Zoom".into())));
     let order = order(&effects);
-    assert!(order.movie.ends_with("Movies/2026-12-25 14.03 Zoom.mp4"), "{order:?}");
+    assert!(
+        order.movie.ends_with("Movies/2026-12-25_14.03_Zoom/2026-12-25_14.03_Zoom.mp4"),
+        "{order:?}"
+    );
     let (_, manifest) = order.session.as_ref().unwrap();
     assert_eq!((manifest.title.as_str(), &manifest.movie), ("Zoom", &order.movie));
 
@@ -129,7 +132,7 @@ fn whatever_is_missing_is_asked_for_first() {
     let go_on = d.send(Event::MicrophoneAnswer(true));
     assert_eq!(go_on, [Effect::ClosePanel, Effect::TakeScreen], "without another click");
     let effects = d.send(Event::Chosen(None));
-    assert!(order(&effects).movie.ends_with("2026-12-25 14.03 Screen.mp4"));
+    assert!(order(&effects).movie.ends_with("2026-12-25_14.03_Screen/2026-12-25_14.03_Screen.mp4"));
     assert_eq!(d.send(Event::MicrophoneAnswer(true)), [], "nobody waits for this");
 }
 
@@ -334,6 +337,61 @@ fn a_closed_window_is_announced_until_it_is_open_again() {
     assert_eq!(notice.title, "Stopped because the Zoom window is closed");
     assert_eq!(notice.text, "The recording of 47 min is saved. The transcript follows.");
     assert!(!cards(&d.app).iter().any(|card| card.contains("stopped")), "that is as expected");
+}
+
+/// What the switch next to the level of the others does, and whether the app is muted.
+fn mute_switch(app: &App) -> Option<(Action, bool)> {
+    app.panel(&now()).into_iter().find_map(|block| match block {
+        Block::Levels(levels) => levels.mute_others.map(|(button, off)| (button.action, off)),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_recorded_app_can_be_muted_for_the_user() {
+    let mut d = driver();
+    d.start("Zoom");
+    d.progress(1000, |_| {});
+    assert_eq!(mute_switch(&d.app), Some((Action::MuteApp(true), false)));
+    assert_eq!(d.click(Action::MuteApp(true)), [Effect::MuteApp(true)]);
+    assert_eq!(mute_switch(&d.app), Some((Action::MuteApp(false), true)));
+    let clock = |d: &Driver| match &d.app.panel(&now())[1] {
+        Block::Clock { note, .. } => note.clone(),
+        block => panic!("{block:?}"),
+    };
+    assert_eq!(clock(&d), "Zoom is muted for you, not in the recording");
+    d.click(Action::Mute(true));
+    assert_eq!(clock(&d), "Your microphone is off, Zoom is muted for you");
+    d.click(Action::Mute(false));
+    assert!(warnings(&d.app).is_empty());
+    assert_eq!(d.click(Action::MuteApp(false)), [Effect::MuteApp(false)]);
+
+    // macOS refuses.
+    d.click(Action::MuteApp(true));
+    let error = CaptureError::NoAnswer("muting an app");
+    d.send(Event::Recorder(RecorderEvent::CannotMute(error)));
+    assert_eq!(mute_switch(&d.app), Some((Action::MuteApp(true), false)));
+    assert!(warnings(&d.app)[0].starts_with("macOS does not let MoonCapture mute Zoom."));
+    d.click(Action::MuteApp(true));
+    assert!(warnings(&d.app).is_empty(), "it is tried again");
+
+    // The next recording begins with sound.
+    d.finish(Reason::Asked, MINUTE, None);
+    d.start("Zoom");
+    d.progress(1000, |_| {});
+    assert_eq!(mute_switch(&d.app), Some((Action::MuteApp(true), false)));
+}
+
+#[test]
+fn a_screen_cannot_be_muted() {
+    let mut d = driver();
+    d.click(Action::RecordScreen);
+    d.send(Event::Chosen(None));
+    let started = RecorderEvent::Started { session: None, bytes_per_second: 1 };
+    d.send(Event::Recorder(started));
+    d.progress(1000, |_| {});
+    assert_eq!(mute_switch(&d.app), None);
+    assert_eq!(d.click(Action::MuteApp(true)), []);
 }
 
 #[test]

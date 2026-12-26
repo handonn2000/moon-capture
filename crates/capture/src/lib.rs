@@ -17,6 +17,7 @@ pub mod device;
 mod error;
 pub mod meter;
 mod movie;
+mod mute;
 pub mod permission;
 pub mod picker;
 pub mod recorder;

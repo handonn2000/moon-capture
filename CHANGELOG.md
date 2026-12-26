@@ -11,6 +11,8 @@ The first version.
 
 - Records a window, an app or a screen as MP4, with the sound of the Mac or of one app, and with
   the microphone on a track of its own. Pause, mute, and change the microphone while it records
+- A switch that mutes the recorded app for you, while the movie and the transcript keep its sound
+- A folder for each recording, such as `2026-12-26_21.07_Zoom`, with the movie and its transcript
 - Movies that play even if the app was killed, up to the last ten seconds
 - Recordings that go on by themselves when macOS ends or forgets them
 - Transcripts for Vietnamese with English words and for English, written on the Mac while the

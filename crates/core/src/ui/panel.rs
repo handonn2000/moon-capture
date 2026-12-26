@@ -3,8 +3,8 @@
 use jiff::ZonedDateTime;
 
 use super::{
-    Action, App, Block, Change, Choice, Key, Levels, Live, MenuItem, News, Page, Phase, Problem,
-    RecentItem, Remedy, Sign, SourceRow, Status, button,
+    Action, App, Block, Button, Change, Choice, Key, Levels, Live, MenuItem, News, Page, Phase,
+    Problem, RecentItem, Remedy, Sign, SourceRow, Status, button,
     jobs::{self, Job},
     models::Work,
 };
@@ -134,11 +134,17 @@ impl App {
                 });
                 items.push(command(text.stop(), Action::Stop, Some('r')));
                 items.push(MenuItem::Separator);
+                if live.is_app {
+                    let button = self.mute_app(live);
+                    items.push(command(&button.title, button.action, None));
+                }
                 if live.progress.microphone.is_some() {
                     let title = if live.muted { text.unmute() } else { text.mute() };
                     items.push(command(title, Action::Mute(!live.muted), Some('m')));
                     let choices = self.microphones();
                     items.push(MenuItem::Choices { title: text.microphone().into(), choices });
+                }
+                if live.is_app || live.progress.microphone.is_some() {
                     items.push(MenuItem::Separator);
                 }
             }
@@ -169,10 +175,18 @@ impl App {
         let running = matches!(self.phase, Phase::Recording(_)) && !live.progress.paused;
         let note = match &self.phase {
             Phase::Recording(_) if live.progress.paused => text.not_recorded().into(),
+            Phase::Recording(_) if live.app_muted && live.muted => text.both_muted(&live.title),
+            Phase::Recording(_) if live.app_muted => text.app_muted(&live.title),
             Phase::Recording(_) if live.muted => text.muted().into(),
             _ => text.started_at(&live.started_at.strftime("%H:%M").to_string()),
         };
         Block::Clock { time: time(live), note, running }
+    }
+
+    /// Mutes the recorded app for the user, or lets it be heard again.
+    fn mute_app(&self, live: &Live) -> Button {
+        let title = self.text().mute_app(&live.title, !live.app_muted);
+        button(&title, Action::MuteApp(!live.app_muted))
     }
 
     fn live_blocks(&self, live: &Live) -> Vec<Block> {
@@ -185,6 +199,8 @@ impl App {
             blocks.push(Block::Levels(Levels {
                 others: text.others().into(),
                 others_level: progress.system,
+                mute_others: (live.is_app && progress.system.is_some())
+                    .then(|| (self.mute_app(live), live.app_muted)),
                 me: text.me().into(),
                 me_level: progress.microphone,
                 mute: progress.microphone.is_some().then_some(mute),
@@ -216,6 +232,10 @@ impl App {
         }
         if live.window_closed {
             warn(text.window_closed().into(), None);
+        }
+        if live.cannot_mute {
+            let settings = button(text.open_system_settings(), Action::AllowScreen);
+            warn(text.cannot_mute(&live.title), Some(Remedy::Button(settings)));
         }
         let other = || match self.microphones() {
             choices if choices.len() > 1 => {

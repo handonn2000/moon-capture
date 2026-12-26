@@ -139,16 +139,17 @@ fn levels(mtm: MainThreadMarker) -> Drawn<Block> {
     let (me, me_name, me_bar) = source(NSColor::systemBlueColor());
     let bars = column(10.0, None, &[&others, &me], mtm);
     takes_the_rest(&bars);
-    let mute = round_button("mic.fill", mtm);
-    let content = line(12.0, &[&bars, &mute], mtm);
+    let mute_others = Switch::new(["speaker.wave.2.fill", "speaker.slash.fill"], mtm);
+    let mute_me = Switch::new(["mic.fill", "mic.slash.fill"], mtm);
+    let content = line(8.0, &[&bars, &mute_others.button, &mute_me.button], mtm);
+    content.setCustomSpacing_afterView(12.0, &bars);
     for row in [&others, &me] {
         row.widthAnchor().constraintEqualToAnchor(&bars.widthAnchor()).setActive(true);
     }
     let view = plate(&content, 10.0, mtm);
-    let shown = Cell::new(None);
     Drawn::new(&view, move |block| {
         let Block::Levels(levels) = block else { return false };
-        let Levels { others: they, others_level, me: i, me_level, mute: button } = levels;
+        let Levels { others: they, others_level, mute_others: app, me: i, me_level, mute } = levels;
         for (row, name, bar, words, level) in [
             (&others, &others_name, &others_bar, they, others_level),
             (&me, &me_name, &me_bar, i, me_level),
@@ -158,18 +159,37 @@ fn levels(mtm: MainThreadMarker) -> Drawn<Block> {
             bar.set_name(words);
             bar.set(level.unwrap_or(0.0));
         }
-        mute.setHidden(button.is_none());
-        if let Some((button, off)) = button {
-            set_icon_button(&mute, button);
-            if shown.replace(Some(*off)) != Some(*off) {
-                let name = if *off { "mic.slash.fill" } else { "mic.fill" };
-                mute.setImage(Some(&symbol(name, 13.0, Weight::Medium)));
-                let color = if *off { NSColor::systemRedColor() } else { NSColor::labelColor() };
-                mute.setContentTintColor(Some(&color));
-            }
-        }
+        mute_others.set(app.as_ref());
+        mute_me.set(mute.as_ref());
         true
     })
+}
+
+/// A round button for a sound that is on or off.
+struct Switch {
+    button: Retained<NSButton>,
+    /// The symbols for on and off.
+    symbols: [&'static str; 2],
+    shown: Cell<Option<bool>>,
+}
+
+impl Switch {
+    fn new(symbols: [&'static str; 2], mtm: MainThreadMarker) -> Self {
+        Self { button: round_button(symbols[0], mtm), symbols, shown: Cell::new(None) }
+    }
+
+    /// Shows whether the sound is off. Without a button, there is nothing to switch.
+    fn set(&self, button: Option<&(Button, bool)>) {
+        self.button.setHidden(button.is_none());
+        let Some((button, off)) = button else { return };
+        set_icon_button(&self.button, button);
+        if self.shown.replace(Some(*off)) != Some(*off) {
+            let name = self.symbols[usize::from(*off)];
+            self.button.setImage(Some(&symbol(name, 13.0, Weight::Medium)));
+            let color = if *off { NSColor::systemRedColor() } else { NSColor::labelColor() };
+            self.button.setContentTintColor(Some(&color));
+        }
+    }
 }
 
 fn card(mtm: MainThreadMarker) -> Drawn<Block> {

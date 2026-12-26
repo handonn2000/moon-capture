@@ -28,7 +28,8 @@ use objc2::rc::autoreleasepool;
 use crate::{
     content::{Content, Kind},
     device,
-    movie::{Movie, Video},
+    movie::{Movie, Video, remove_folder},
+    mute::Muter,
     permission::microphone,
     sample::{Picture, Sample},
     stream::{self, Attempt, Command, Inbox, Message, Messages, Plan, Role, Stream, inbox},
@@ -137,6 +138,12 @@ impl Recorder {
     /// Records silence instead of the microphone, or the microphone again.
     pub fn mute_microphone(&self, muted: bool) {
         self.inbox.command(Command::Mute(muted));
+    }
+
+    /// Mutes the recorded app on this Mac, or lets the user hear it again. The recording has its
+    /// sound either way. It can always be heard again after the recording.
+    pub fn mute_app(&self, muted: bool) {
+        self.inbox.command(Command::MuteApp(muted));
     }
 
     /// Ends the recording. [`Event::Finished`] says when the files are complete.
@@ -266,8 +273,12 @@ struct Recording<'a, R: Fn(Event)> {
     free: Option<u64>,
     bad_buffers: Count,
     bad_microphones: Count,
+    /// Mutes the recorded app, from the first time that the user wants it.
+    muter: Option<Muter>,
     /// Since when there is neither a window nor sound.
     window_closed: Option<Instant>,
+    /// A picture after this moment means that there is a window.
+    window_changed: CaptureTime,
     /// The last time that an encoder took something, or had nothing to do.
     moved: Instant,
     ticked: Instant,
@@ -312,7 +323,8 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
 
         // Files first, so that no sample has to wait for them. If anything fails after this, they
         // are deleted again.
-        let movie = Movie::create(&movie_path, video, &tracks)?;
+        let movie = Movie::create(&movie_path, video, &tracks)
+            .inspect_err(|_| remove_folder(&movie_path))?;
         let speech = match session.map(|(root, m)| Speech::start(root, m, &sources)).transpose() {
             Ok(speech) => speech,
             Err(error) => {
@@ -346,7 +358,9 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             asked_microphone: None,
             bad_buffers: Count::default(),
             bad_microphones: Count::default(),
+            muter: None,
             window_closed: None,
+            window_changed: asked,
             moved: start,
             ticked: start,
             looked_at_microphone: start,
@@ -389,6 +403,10 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         match message {
             Message::Picture(sample) => {
                 if let (Some(at), Some(picture)) = (sample.time(), sample.picture()) {
+                    // macOS does not always say that a window is there again.
+                    if self.window_closed.is_some() && at > self.window_changed {
+                        self.has_window(true);
+                    }
                     self.assembler.frame(at, picture);
                 }
             }
@@ -398,6 +416,14 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             Message::Command(Command::Mute(muted), _) => {
                 self.assembler.mute(Source::Microphone, muted);
             }
+            Message::Command(Command::MuteApp(muted), _) => {
+                if let Some(app) = self.content.process() {
+                    let muter =
+                        self.muter.get_or_insert_with(|| Muter::new(app, self.inbox.clone()));
+                    muter.mute(muted);
+                }
+            }
+            Message::CannotMute(error) => (self.report)(Event::CannotMute(error)),
             Message::Command(Command::Use(microphone), _) => {
                 self.settings.microphone = microphone;
                 self.follow_microphone();
@@ -425,12 +451,17 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
                 }
             }
             Message::Microphone(id, result) => self.microphone_changed(&id, result),
-            Message::HasWindow(open) => {
-                self.window_closed = (!open).then(Instant::now);
-                (self.report)(Event::Window(open));
-            }
+            Message::HasWindow(open) => self.has_window(open),
         }
         None
+    }
+
+    fn has_window(&mut self, open: bool) {
+        tracing::info!(open, "the window has changed");
+        self.window_closed = (!open).then(Instant::now);
+        // Pictures from before may still be on their way.
+        self.window_changed = CaptureTime(now().0 + nanos(FIRST_PICTURE));
+        (self.report)(Event::Window(open));
     }
 
     fn take_sound(&mut self, source: Source, sample: &Sample) {
@@ -694,6 +725,8 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         if self.started {
             stream::stop(streams);
         }
+        // Only now, because the stream may lose the sound of the app with this.
+        self.muter = None;
         while let Some(message) = self.messages.next(Duration::ZERO) {
             match message {
                 Message::Picture(ref sample) | Message::Sound(_, ref sample)
@@ -917,10 +950,42 @@ mod tests {
         }
     }
 
-    /// Three seconds of 440 Hz at a quarter of the full loudness.
-    fn write_tone(path: &Path) {
+    /// Only means something on a Mac on which nobody has allowed or refused the recording of
+    /// sound. The workflow `Muted app` has one.
+    #[test]
+    #[ignore = "records the screen and plays a tone"]
+    fn an_app_is_recorded_while_macos_asks_for_the_permission_to_mute() {
+        let (folder, _keep) = folder("mute-asks");
+        let (recorder, events) =
+            start(Content::main_display().unwrap(), &folder, Settings::default());
+        let tone = folder.join("tone.wav");
+        write_tone(&tone, 20);
+        thread::sleep(Duration::from_secs(3));
+        let mut player = process::Command::new("afplay").arg(&tone).spawn().unwrap();
+        thread::sleep(Duration::from_millis(1500));
+        let (inbox, messages) = inbox();
+        let muter = Muter::new(i32::try_from(player.id()).unwrap(), inbox);
+        muter.mute(true);
+        thread::sleep(Duration::from_secs(5));
+        println!("macOS has answered: {:?}", messages.next(Duration::ZERO));
+        recorder.stop();
+        player.kill().unwrap();
+        player.wait().unwrap();
+        let (ending, _) = finish(&events);
+        let movie = probe(&ending.movie.unwrap());
+        // All of this was recorded after the question.
+        for second in 1..=3 {
+            let to = movie.length - f64::from(second);
+            let loudest = movie.sounds[1].loudest(to - 0.5, to);
+            println!("{second} s before the end: {loudest:.3}");
+            assert!(loudest > 0.1);
+        }
+    }
+
+    /// 440 Hz at a quarter of the full loudness.
+    fn write_tone(path: &Path, seconds: u32) {
         const RATE: u32 = 48_000;
-        let samples = (0..3 * RATE).flat_map(|frame| {
+        let samples = (0..seconds * RATE).flat_map(|frame| {
             let phase = frame as f32 * 440.0 / RATE as f32 * std::f32::consts::TAU;
             ((phase.sin() * 8192.0) as i16).to_le_bytes()
         });
@@ -948,7 +1013,7 @@ mod tests {
         let (recorder, events) =
             start(Content::main_display().unwrap(), &folder, Settings::default());
         let tone = folder.join("tone.wav");
-        write_tone(&tone);
+        write_tone(&tone, 3);
         thread::sleep(Duration::from_secs(1));
         let played = process::Command::new("afplay").arg(&tone).status().unwrap();
         thread::sleep(Duration::from_millis(500));
@@ -971,6 +1036,95 @@ mod tests {
         let (speech, _) = speech.as_chunks::<2>();
         let loudest = speech.iter().map(|bytes| i16::from_le_bytes(*bytes).unsigned_abs()).max();
         assert!(loudest > Some(3000), "{loudest:?} in the sound for the transcriber");
+    }
+
+    /// Runs in a process of its own, see below.
+    #[test]
+    #[ignore = "helper"]
+    fn mute_until_killed() {
+        let app = env::var("MOONCAPTURE_MUTE").ok().and_then(|text| text.parse().ok());
+        let Some(app) = app else { return };
+        let (inbox, messages) = inbox();
+        let muter = Muter::new(app, inbox);
+        muter.mute(true);
+        panic!("{:?}", messages.next(Duration::from_secs(60)));
+    }
+
+    /// Needs a loudspeaker that is a microphone as well, and the permission to record sound. The
+    /// workflow `Muted app` has both.
+    #[test]
+    #[ignore = "records the screen and plays a tone"]
+    fn a_muted_app_is_recorded_but_not_heard() {
+        const KILLED: &str = "after that was killed";
+        let Ok(name) = env::var("MOONCAPTURE_LOUDSPEAKER") else {
+            println!(
+                "not tested: MOONCAPTURE_LOUDSPEAKER names a loudspeaker that can be recorded"
+            );
+            return;
+        };
+        let (folder, _keep) = folder("mute");
+        let mut settings = Settings::default();
+        let devices = device::microphones();
+        let Device { id, name } = devices.into_iter().find(|device| device.name == name).unwrap();
+        settings.microphone = Microphone::Device { id, name };
+        let (recorder, events) = start(Content::main_display().unwrap(), &folder, settings);
+        let tone = folder.join("tone.wav");
+        write_tone(&tone, 120);
+        thread::sleep(Duration::from_secs(3));
+        let mut player = process::Command::new("afplay").arg(&tone).spawn().unwrap();
+        let app = i32::try_from(player.id()).unwrap();
+
+        // What is heard while it stays like this, without the moment of the change.
+        let begin = Instant::now();
+        let mut parts = Vec::new();
+        let mut part = |name, heard| {
+            thread::sleep(Duration::from_millis(700));
+            let from = begin.elapsed().as_secs_f64();
+            thread::sleep(Duration::from_millis(500));
+            parts.push((name, heard, from, begin.elapsed().as_secs_f64()));
+        };
+        let (inbox, messages) = inbox();
+        let muter = Muter::new(app, inbox);
+        part("before", true);
+        // macOS 26 lost the sound of the app about once in 15 times when a tap was removed.
+        for _ in 0..40 {
+            muter.mute(true);
+            part("muted", false);
+            muter.mute(false);
+            part("not muted any more", true);
+        }
+        let mut other = process::Command::new(env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "recorder::tests::mute_until_killed", "--nocapture"])
+            .env("MOONCAPTURE_MUTE", app.to_string())
+            .spawn()
+            .unwrap();
+        thread::sleep(Duration::from_secs(1));
+        part("muted by another process", false);
+        other.kill().unwrap();
+        other.wait().unwrap();
+        part(KILLED, true);
+        assert!(messages.next(Duration::ZERO).is_none(), "macOS refuses to mute");
+        player.kill().unwrap();
+        player.wait().unwrap();
+        recorder.stop();
+        let end = begin.elapsed().as_secs_f64();
+
+        let (ending, _) = finish(&events);
+        let movie = probe(&ending.movie.unwrap());
+        check(&movie, ending.length.0 as f64 / 1e9, 30.0);
+        let results = parts.into_iter().map(|(name, heard, from, to)| {
+            let loudest = |track: usize| {
+                let start = movie.length - end;
+                movie.sounds[track].loudest(start + from, start + to)
+            };
+            let (recorded, loudspeaker) = (loudest(1), loudest(2));
+            println!("{name}: recorded {recorded:.3}, loudspeaker {loudspeaker:.3}");
+            // The process that is killed is the one that records, so nothing is recorded then.
+            (recorded > 0.1 || name == KILLED)
+                && (loudspeaker > 0.1) == heard
+                && (heard || loudspeaker < 0.01)
+        });
+        assert!(results.collect::<Vec<_>>().iter().all(|good| *good));
     }
 
     #[test]
@@ -1016,7 +1170,7 @@ mod tests {
         let content = Content::main_display().unwrap();
         let (recorder, events) = start(content, &folder, Settings::default());
         let tone = folder.join("tone.wav");
-        write_tone(&tone);
+        write_tone(&tone, 3);
         let begin = Instant::now();
         let until = |seconds: u32| {
             let end = begin + Duration::from_secs(seconds.into());

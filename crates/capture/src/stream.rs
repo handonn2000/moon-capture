@@ -67,6 +67,8 @@ pub(crate) enum Command {
     Pause,
     Resume,
     Mute(bool),
+    /// Whether the user does not want to hear the recorded app.
+    MuteApp(bool),
     /// Goes on with another microphone.
     Use(Microphone),
     Stop,
@@ -86,6 +88,8 @@ pub(crate) enum Message {
     Ended(Attempt, CaptureError),
     /// The windows that are recorded were closed, or one of them was opened again.
     HasWindow(bool),
+    /// macOS does not mute the recorded app.
+    CannotMute(CaptureError),
     /// macOS has changed the microphone to this device, or could not.
     Microphone(String, Result<(), CaptureError>),
 }

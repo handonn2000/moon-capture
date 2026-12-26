@@ -457,6 +457,7 @@ impl Program {
             Effect::Pause => self.with_recorder(Recorder::pause),
             Effect::Resume => self.with_recorder(Recorder::resume),
             Effect::Mute(muted) => self.with_recorder(|r| r.mute_microphone(muted)),
+            Effect::MuteApp(muted) => self.with_recorder(|r| r.mute_app(muted)),
             Effect::UseMicrophone(device) => self.with_recorder(|r| r.use_microphone(device)),
             Effect::Stop => self.with_recorder(Recorder::stop),
 

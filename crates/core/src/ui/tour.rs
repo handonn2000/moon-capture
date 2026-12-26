@@ -212,6 +212,12 @@ pub fn moments(places: &Places, locale: Locale, now: &ZonedDateTime) -> Vec<(&'s
     d.progress(LENGTH, |p| p.microphone = Some(0.0));
     keep("muted", &d);
 
+    let mut d = recording.clone();
+    d.click(Action::MuteApp(true));
+    keep("app-muted", &d);
+    d.send(Event::Recorder(RecorderEvent::CannotMute(CaptureError::NoAnswer("muting an app"))));
+    keep("cannot-mute", &d);
+
     // A headset that was just connected and sends nothing.
     let mut d = recording.clone();
     for ms in [LENGTH, LENGTH + 31_000] {

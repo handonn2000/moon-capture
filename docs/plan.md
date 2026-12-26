@@ -82,6 +82,7 @@ so that a later version is not blocked.
 | F15 | Warn when disk space runs low, and stop safely before the disk is full | Should |
 | F16 | Show the sound level of both sources, so that a wrong microphone is noticed early | Should |
 | F17 | Switch the own microphone off and on while recording. Muting in the meeting app does not mute what MoonCapture hears | Must |
+| F18 | Mute the recorded app on this Mac while the recording keeps its sound. It can be heard again when the recording ends, however it ends | Should |
 
 ### 2.2 Non-functional
 
@@ -101,7 +102,8 @@ so that a later version is not blocked.
 ### 2.3 Constraints and assumptions
 
 - Language: Rust, stable toolchain, pinned in `rust-toolchain.toml`.
-- Recording needs two macOS permissions: Screen & System Audio Recording, and Microphone.
+- Recording needs two macOS permissions: Screen & System Audio Recording, and Microphone. Muting
+  the recorded app needs a third one, System Audio Recording, which macOS asks for the first time.
 - People in the meeting must agree to be recorded. The app reminds the user in the
   README, and does not try to hide that it records.
 - Headphones give the best result. With loudspeakers the microphone also hears the
@@ -130,8 +132,9 @@ so that a later version is not blocked.
 **Video**
 - Size: Full HD (longest side 1920), 2560, or the full resolution of the screen.
 - 30 or 60 frames per second. HEVC (small) or H.264 (plays everywhere).
-- MP4 file, named after the time and the recorded app, in `~/Movies/MoonCapture`
-  or another folder.
+- MP4 file in `~/Movies/MoonCapture` or another folder. Each recording has a folder of its own
+  there, named after the time and the recorded app, such as `2026-12-26_21.07_Zoom`. The
+  transcript goes there, too.
 
 **Transcript**
 - On or off. Two models: "Compact" (557 MB with its helpers, default) and "Accurate" (1.4 GB,
@@ -324,6 +327,17 @@ HEVC gives about 3 Mbit/s.
   wrong with a microphone, the picture and the other side must not wait for it.
 - When the default microphone changes, the running stream is switched to the new
   device with `updateConfiguration`. macOS does not do this by itself.
+- Muting the recorded app for the user (F18) does not touch the recording. A Core Audio
+  process tap with `CATapMutedWhenTapped` keeps the app away from the loudspeaker while
+  somebody reads the tap, so a thread reads it and throws the sound away. ScreenCaptureKit
+  still delivers the sound. A tap that nobody reads mutes nothing, whatever its settings say.
+- The taps cover the app and its helpers, because the sound of a browser comes from one. A helper
+  that appears later, or another loudspeaker, gets a further tap. They belong to our process, so
+  macOS removes them when we end or crash.
+- No tap is removed while we record. When the user wants to hear the app again, we only stop
+  reading. On macOS 26, ScreenCaptureKit sometimes delivers silence for a program after a tap of
+  it was removed, until the stream is started again.
+- A browser is one app: muting it mutes all its tabs.
 
 ### 5.6 Recorder thread
 
@@ -462,7 +476,8 @@ and is renamed only when the hash is right. Models are not part of the app bundl
 | Screen may not be recorded | The app explains which switch to turn on and opens that page of System Settings |
 | Microphone was refused | It gets no track. Its switch in the panel says why and leads to System Settings |
 | "Stop sharing" clicked in the menu bar of macOS | The recording ends normally and is saved |
-| Chosen window closed | The sound goes on, because meeting apps close and open windows while people talk. The user is told. The recording ends once the Mac has also been silent for five minutes |
+| Chosen window closed or hidden | The sound goes on, because meeting apps close and open windows while people talk. The user is told. The recording ends once the Mac has also been silent for five minutes |
+| macOS does not allow us to mute the app | The user goes on hearing it, and the recording is not touched. The panel says so and leads to System Settings |
 | macOS does not answer when the recording starts | Asked again for up to a minute. After 4 s the panel says so and offers to cancel |
 | macOS ends the stream, for example because a display is unplugged or the Mac wakes up, or sends nothing any more | It is started again, for up to a minute. In between, the movie shows the last frame and is silent. After a minute the recording ends and is saved. The user is told |
 | Second sound stream fails | The recording goes on without system sound while the stream is started again every 2 s. The user is told |
@@ -570,6 +585,8 @@ Measured on the machines of GitHub, macOS 15 and 26:
 | The same service stands still for 15 s | The recording goes on 0.3 s after the service |
 | Ten minutes with a tone in each minute, macOS 26 | All 18,010 pictures. The tracks are equally long to a millisecond, and each tone is in its place. 55 to 59 MB of memory, 15 % of one processor core |
 | Bytes that could not be read, dropped sound | None |
+| A muted app that plays a tone at a level of 0.25, macOS 26 | 0.25 in the movie, 0.00 at the loudspeaker |
+| The process that mutes the app is killed, macOS 15 | The app is heard again at once, and the movie has the sound all the time |
 
 ### Phase 4: menu-bar app
 
@@ -578,6 +595,7 @@ Measured on the machines of GitHub, macOS 15 and 26:
 - [x] Settings window, first start
 - [x] Starting, watching and restarting the transcriber
 - [x] Recovery at start, notifications, safe quit
+- [x] Muting the recorded app for the user, a folder for each recording
 - [ ] Rehearsal on macOS 15, 26 and 27: first start, recording with a pause, transcript, quit and
       crash while it records
 

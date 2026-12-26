@@ -27,6 +27,9 @@ pub enum Action {
     Stop,
     /// Record silence instead of the microphone, or the microphone again.
     Mute(bool),
+    /// Mute the recorded app on this Mac, or let the user hear it again. The recording keeps the
+    /// sound.
+    MuteApp(bool),
     /// Change a setting.
     Set(Change),
     /// Open a file with its program.
@@ -288,6 +291,8 @@ pub struct Levels {
     pub others: String,
     /// Its loudness.
     pub others_level: Option<f32>,
+    /// The switch that mutes the recorded app on this Mac, and whether it is muted.
+    pub mute_others: Option<(Button, bool)>,
     /// Name of the user.
     pub me: String,
     /// Loudness of the microphone.
