@@ -65,9 +65,6 @@ jobs:
         run: |
           MoonCapture --rehearse crash "$RUNNER_TEMP/crash" -AppleLanguages '(vi)' && exit 1
           MoonCapture --rehearse next-start "$RUNNER_TEMP/crash" -AppleLanguages '(vi)'
-      - name: Open the panel while macOS hides the icon
-        if: ${{ !cancelled() }}
-        run: MoonCapture --rehearse hidden-icon "$RUNNER_TEMP/hidden" -AppleLanguages '(vi)'
       # Opened by macOS, so that macOS holds the app itself responsible for what it does to the
       # folder with the programs. The new version is the same app, so the folder tells them apart.
       - name: Update the app from within
@@ -97,6 +94,10 @@ jobs:
             sleep 2
           done
           exit 1
+      # The last one, because macOS remembers that the icon is hidden.
+      - name: Open the panel while macOS hides the icon
+        if: ${{ !cancelled() }}
+        run: MoonCapture --rehearse hidden-icon "$RUNNER_TEMP/hidden" -AppleLanguages '(vi)'
       - name: Write the logs of the app into the log
         if: ${{ !cancelled() }}
         run: |
