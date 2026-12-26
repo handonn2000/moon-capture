@@ -116,6 +116,8 @@ fn quit(folder: &Path) -> Result {
 fn crash(folder: &Path) -> Result {
     record(folder)?;
     say(BEFORE)?;
+    // Sound may come up to 1.5 s late, and what waits for it is lost with the process.
+    thread::sleep(Duration::from_secs(2));
     let status = Command::new("/bin/kill").args(["-9", &process::id().to_string()]).status();
     Err(format!("The app is still alive: {status:?}"))
 }
