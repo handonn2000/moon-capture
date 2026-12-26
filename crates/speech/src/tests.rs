@@ -164,8 +164,10 @@ fn a_piece_that_always_fails_is_left_out() {
     let session = recorded(folder.path(), &sound, &[]);
     let fails = |words: &[Word]| words.iter().any(|w| w.text == "2");
 
-    assert!(transcribe(&session, &fails).is_err());
-    assert!(transcribe(&session, &fails).is_err());
+    // The first restart begins after the first word and cuts the second one a little differently.
+    for _ in 0..3 {
+        assert!(transcribe(&session, &fails).is_err());
+    }
     let heard = transcribe(&session, &fails).unwrap();
     assert_eq!(words(&heard, 0), [said[0].clone(), said[2].clone()]);
     assert_eq!(write_transcript(&session, heard, None).unwrap().skipped_segments, 1);
