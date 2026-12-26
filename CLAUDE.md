@@ -1,6 +1,6 @@
 # Working on MoonCapture
 
-Read `docs/plan.md` first. It has the requirements (F1 to F18, N1 to N10), the design and
+Read `docs/plan.md` first. It has the requirements (F1 to F19, N1 to N10), the design and
 the state of every phase. Update the state in section 6 with the commit that changes it.
 
 ## Commands

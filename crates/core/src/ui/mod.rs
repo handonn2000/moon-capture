@@ -15,6 +15,7 @@ mod strings;
 mod tests;
 #[cfg(any(test, feature = "tour"))]
 pub mod tour;
+mod updates;
 mod view;
 
 use std::{
@@ -37,6 +38,7 @@ use crate::{
     session::{FORMAT, Manifest, Outcome, Role, Session, Source, State, TranscriptRequest},
     settings::{Microphone, Model, Replacement, Settings, SystemSound},
     time::RecordingTime,
+    update::{News as UpdaterNews, Version},
     video::PixelSize,
 };
 
@@ -44,10 +46,14 @@ pub use history::{History, Recording};
 use jobs::{Job, Jobs, Next};
 use models::Models;
 pub use strings::Text;
+use updates::Updates;
 pub use view::*;
 
 /// How long a microphone may send nothing at the start before the user is told.
 const QUIET: i64 = 30_000_000_000;
+
+/// How often to look for a new version.
+const LOOK: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Notices that only matter while something is recorded.
 const DISK: &str = "disk";
@@ -84,6 +90,8 @@ pub enum Event {
     Downloader(Model, TranscriberEvent),
     /// This transcriber has ended.
     DownloaderEnded(Model, Option<i32>),
+    /// What came of [`Effect::LookForUpdate`] or [`Effect::Update`].
+    Updater(UpdaterNews),
     /// The time of an [`Effect::Later`] has come.
     Timer(Timer),
 }
@@ -114,6 +122,8 @@ pub enum Timer {
     Job(PathBuf),
     /// Go on with a download.
     Download(Model),
+    /// Look for a new version.
+    Update,
 }
 
 /// Something that the program has to do.
@@ -200,6 +210,12 @@ pub enum Effect {
     ForgetNotices(&'static [&'static str]),
     /// Send a [`Event::Timer`] after a while.
     Later(Duration, Timer),
+    /// Ask for the newest version. The answer is an [`Event::Updater`].
+    LookForUpdate,
+    /// Download this version and check it. It is installed later.
+    Update(Version),
+    /// Install it and open the app again as soon as the program has ended, which is next.
+    FinishUpdate,
     /// End the program.
     Quit,
 }
@@ -318,6 +334,7 @@ pub struct App {
     phase: Phase,
     jobs: Jobs,
     models: Models,
+    updates: Updates,
     done: Option<Done>,
     problem: Option<Problem>,
     /// What the user wanted when macOS asked about the microphone.
@@ -356,6 +373,7 @@ impl App {
             phase: Phase::Idle,
             jobs: Jobs::default(),
             models: Models::default(),
+            updates: Updates::default(),
             done: None,
             problem: None,
             after_answer: None,
@@ -367,6 +385,7 @@ impl App {
         if !app.settings.welcomed {
             effects.push(Effect::ShowWelcome);
         }
+        effects.extend(app.look_for_update());
         effects.extend(app.recover(now));
         effects.extend(app.start_job());
         (app, effects)
@@ -456,6 +475,13 @@ impl App {
                 self.start_job()
             }
             Event::Timer(Timer::Download(model)) => self.models.go_on(model),
+            Event::Timer(Timer::Update) => self.look_for_update(),
+            Event::Updater(news) => {
+                self.updates.hear(news);
+                // Whoever has begun something else in the meantime decides when.
+                let now = news == UpdaterNews::Ready && self.phase == Phase::Idle;
+                if now { self.update() } else { Vec::new() }
+            }
         }
     }
 
@@ -521,11 +547,34 @@ impl App {
                 match news {
                     News::Transcript => self.done = None,
                     News::Problem => self.problem = None,
+                    News::Update => self.updates.hide(),
                 }
                 Vec::new()
             }
+            Action::Update => self.update(),
             Action::Quit => self.quit(),
         }
+    }
+
+    /// Looks now and again later. The timer also runs while the user does not want it, so that
+    /// there is always exactly one.
+    fn look_for_update(&self) -> Vec<Effect> {
+        let look = self.settings.updates.then_some(Effect::LookForUpdate);
+        look.into_iter().chain([Effect::Later(LOOK, Timer::Update)]).collect()
+    }
+
+    /// Takes the next step to the new version, but never while something is recorded.
+    fn update(&mut self) -> Vec<Effect> {
+        if self.is_recording() {
+            return Vec::new();
+        }
+        if self.updates.is_ready() {
+            self.quitting = true;
+            let mut effects = vec![Effect::FinishUpdate];
+            effects.extend(self.leave());
+            return effects;
+        }
+        self.updates.begin().map(Effect::Update).into_iter().collect()
     }
 
     /// macOS shows its question only once, and it has a button for System Settings. After that,
@@ -693,6 +742,10 @@ impl App {
             Change::Punctuation(on) => s.punctuation = on,
             Change::Locale(locale) => s.locale = locale,
             Change::Appearance(appearance) => s.appearance = appearance,
+            Change::Updates(on) => {
+                s.updates = on;
+                effects.extend(on.then_some(Effect::LookForUpdate));
+            }
         }
         let s = &self.settings;
         if s.system_sound != SystemSound::Off {

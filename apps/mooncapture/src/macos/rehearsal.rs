@@ -55,7 +55,11 @@ pub(super) fn begin() {
             Some("crash") => crash(folder.as_ref()),
             Some("next-start") => next_start(folder.as_ref()),
             Some("hidden-icon") => hidden_icon(folder.as_ref()),
-            _ => Err("The scenes are first-start, quit, crash, next-start, hidden-icon.".into()),
+            Some("update") => update(),
+            _ => {
+                Err("The scenes are first-start, quit, crash, next-start, hidden-icon, update."
+                    .into())
+            }
         });
         if let Err(error) = result {
             eprintln!("{error}");
@@ -70,6 +74,9 @@ fn first_start(folder: &Path) -> Result {
     picture(folder, "1-first-start")?;
     press(Action::Begin)?;
     wait("no window", SOON, |program| program.windows().is_empty())?;
+    // The app hides now, and a panel that opens at the same moment would go with it. Nobody clicks
+    // that fast.
+    thread::sleep(Duration::from_secs(1));
 
     record(folder)?;
     say(BEFORE)?;
@@ -112,6 +119,8 @@ fn quit(folder: &Path) -> Result {
 fn crash(folder: &Path) -> Result {
     record(folder)?;
     say(BEFORE)?;
+    // Sound may come up to 1.5 s late, and what waits for it is lost with the process.
+    thread::sleep(Duration::from_secs(2));
     let status = Command::new("/bin/kill").args(["-9", &process::id().to_string()]).status();
     Err(format!("The app is still alive: {status:?}"))
 }
@@ -142,6 +151,17 @@ fn hidden_icon(folder: &Path) -> Result {
         return Err("The panel does not say that the icon is hidden.".into());
     }
     on_main(|program| program.send(Event::Clicked(Action::Quit)))
+}
+
+/// Installs a new version, which ends the app. Without pictures, because macOS has opened this app
+/// and it may not record the screen.
+fn update() -> Result {
+    wait("a new version", SOON, |program| has_button(program, &Action::Update))?;
+    open_panel()?;
+    press(Action::Update)?;
+    thread::sleep(START);
+    let seen = on_main(|program| format!("{:?}", program.app().panel(&ZonedDateTime::now())))?;
+    Err(format!("The app was not updated: {seen}"))
 }
 
 /// Begins to record the screen.

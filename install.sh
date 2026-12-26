@@ -10,6 +10,10 @@
 #   MOONCAPTURE_VERSION=0.1.0   installs this version
 #   MOONCAPTURE_FOLDER=~/Tools  installs into this folder
 #   MOONCAPTURE_SOURCE=URL      gets the files from here, for tests
+#
+# The app has this script inside and uses it, too. `install.sh newest` prints the newest version.
+# `install.sh update` prepares everything while the app runs, says "ready", and waits for "go" and
+# the end of the app.
 set -eu
 
 releases=https://github.com/handonn2000/moon-capture/releases
@@ -27,6 +31,8 @@ clean_up() {
     if [ -d "$work/image" ]; then hdiutil detach -quiet "$work/image" || true; fi
     if [ -n "$new" ]; then rm -rf "$new"; fi
     rm -rf "$work"
+    # Whatever has happened, whoever clicked "Update" gets the app back.
+    if [ -n "$open_again" ]; then open "$app"; fi
 }
 
 check_mac() {
@@ -54,17 +60,41 @@ newest_version() {
     esac
 }
 
+# The app has started this script and reads what it says. Our input ends together with the app.
+wait_for_app() {
+    # Without the app nobody reads. That must not keep us from cleaning up.
+    trap '' PIPE
+    # If macOS does not let the app change programs, the user should know before the app ends.
+    mkdir "$app/.update" || fail "macOS does not allow to replace it."
+    rmdir "$app/.update"
+    say ready
+    exec >&2
+    read -r answer && [ "$answer" = go ] || exit 0
+    open_again=yes
+    cat >/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        pgrep -x MoonCapture >/dev/null || break
+        sleep 1
+    done
+}
+
 # Everything is in a function, so that nothing happens if the download of this script breaks off.
 main() {
+    task=${1:-install}
     check_mac
     version=${MOONCAPTURE_VERSION:-}
     [ -n "$version" ] || version=$(newest_version)
+    if [ "$task" = newest ]; then
+        say "$version"
+        return
+    fi
     source=${MOONCAPTURE_SOURCE:-$releases/download/v$version}
     folder=${MOONCAPTURE_FOLDER:-/Applications}
     if [ -z "${MOONCAPTURE_FOLDER:-}" ] && [ ! -w "$folder" ]; then folder=$HOME/Applications; fi
     app=$folder/MoonCapture.app
 
     new=
+    open_again=
     work=$(mktemp -d)
     trap clean_up EXIT
     trap 'exit 1' HUP INT TERM
@@ -84,6 +114,7 @@ main() {
     ditto "$work/image/MoonCapture.app" "$new"
     codesign --verify --strict --deep "$new" || fail "the app is damaged."
 
+    if [ "$task" = update ]; then wait_for_app; fi
     # It may be recording a meeting.
     if pgrep -x MoonCapture >/dev/null; then
         fail "it is running. Quit it with a right click on its icon, then try again."
@@ -92,10 +123,10 @@ main() {
     mv "$new" "$app"
     new=
     say "Installed $app"
-    if [ -z "${MOONCAPTURE_SOURCE:-}" ]; then
+    if [ "$task" = install ] && [ -z "${MOONCAPTURE_SOURCE:-}" ]; then
         open "$app"
         say "MoonCapture is now in the menu bar."
     fi
 }
 
-main
+main "$@"

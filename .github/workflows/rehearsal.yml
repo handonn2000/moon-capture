@@ -65,6 +65,36 @@ jobs:
         run: |
           MoonCapture --rehearse crash "$RUNNER_TEMP/crash" -AppleLanguages '(vi)' && exit 1
           MoonCapture --rehearse next-start "$RUNNER_TEMP/crash" -AppleLanguages '(vi)'
+      # Opened by macOS, so that macOS holds the app itself responsible for what it does to the
+      # folder with the programs. The new version is the same app, so the folder tells them apart.
+      - name: Update the app from within
+        if: ${{ !cancelled() }}
+        run: |
+          app=/Applications/MoonCapture.app
+          ditto target/bundle/MoonCapture.app "$app"
+          mkdir "$RUNNER_TEMP/release" "$RUNNER_TEMP/update"
+          cd "$RUNNER_TEMP/release"
+          image=MoonCapture-9.9.9.dmg
+          mkdir content
+          ditto "$app" content/MoonCapture.app
+          hdiutil create -quiet -fs APFS -volname MoonCapture -srcfolder content "$image"
+          shasum -a 256 "$image" > "$image.sha256"
+          old=$(stat -f %i "$app")
+          open -W --env MOONCAPTURE_HOME="$MOONCAPTURE_HOME" --env MOONCAPTURE_VERSION=9.9.9 \
+            --env MOONCAPTURE_SOURCE="file://$PWD" \
+            --stdout "$RUNNER_TEMP/update/log" --stderr "$RUNNER_TEMP/update/log" \
+            "$app" --args --rehearse update "$RUNNER_TEMP/update"
+          cat "$RUNNER_TEMP/update/log"
+          for _ in 1 2 3 4 5 6 7 8 9 10; do
+            if [ "$(stat -f %i "$app" || true)" != "$old" ] && pgrep -lx MoonCapture; then
+              codesign --verify --strict --deep "$app"
+              killall MoonCapture
+              exit
+            fi
+            sleep 2
+          done
+          exit 1
+      # The last one, because macOS remembers that the icon is hidden.
       - name: Open the panel while macOS hides the icon
         if: ${{ !cancelled() }}
         run: MoonCapture --rehearse hidden-icon "$RUNNER_TEMP/hidden" -AppleLanguages '(vi)'

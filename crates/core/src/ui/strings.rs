@@ -5,6 +5,7 @@
 use crate::{
     format::{clock, count, length, size},
     locale::Locale,
+    update::Version,
 };
 
 /// The texts in one language.
@@ -52,6 +53,8 @@ texts! {
     allow: "Allow", "Cho phép";
     add_word: "Add a Word", "Thêm từ";
     website: "View on GitHub", "Xem trên GitHub";
+    update: "Update", "Cập nhật";
+    open_again: "Open Again Now", "Mở lại ngay";
 
     // State
     starting: "Starting…", "Đang bắt đầu…";
@@ -110,6 +113,17 @@ texts! {
     transcript_failed: "The transcript was not written", "Chưa viết được transcript";
     transcript_failed_note: "The video is not affected. You can try again.",
         "Video không bị ảnh hưởng. Bạn có thể thử lại.";
+
+    // New version of the app
+    new_version_note: "The app downloads it and opens again. Recordings and settings stay.",
+        "App sẽ tải về rồi tự mở lại. Bản ghi và cài đặt vẫn giữ nguyên.";
+    updating: "Downloading the new version", "Đang tải bản mới";
+    updating_note: "The app opens again by itself.", "Tải xong app sẽ tự mở lại.";
+    update_ready: "The new version is ready", "Bản mới đã sẵn sàng";
+    update_ready_note: "The app only has to be opened again.", "Chỉ cần mở lại app là dùng được.";
+    update_failed: "The app was not updated", "Chưa cập nhật được";
+    update_failed_note: "This version still works. Try again, or use the command on GitHub.",
+        "Bản đang dùng vẫn chạy bình thường. Bạn thử lại, hoặc cài bằng lệnh trên GitHub.";
 
     // Sources
     system_sound: "Sound of the Mac", "Tiếng của máy";
@@ -194,6 +208,9 @@ texts! {
     light: "Light", "Sáng";
     dark: "Dark", "Tối";
     app_language: "Language of the app", "Ngôn ngữ của app";
+    look_for_updates: "Look for new versions", "Tự tìm bản mới";
+    look_for_updates_note: "Asks GitHub a few times a day. Installs nothing without your click.",
+        "Hỏi GitHub vài lần mỗi ngày. Chỉ cài khi bạn bấm cập nhật.";
     open_source: "Open source, MIT licence.", "Mã nguồn mở, giấy phép MIT.";
 
     // First start
@@ -215,6 +232,21 @@ texts! {
 }
 
 impl Text {
+    /// There is a new version of the app.
+    #[must_use]
+    pub fn new_version(self, version: Version) -> String {
+        match self.0 {
+            Locale::En => format!("MoonCapture {version} is available"),
+            Locale::Vi => format!("Đã có MoonCapture {version}"),
+        }
+    }
+
+    /// The same as a command.
+    #[must_use]
+    pub fn update_to(self, version: Version) -> String {
+        format!("{} {version}", self.0.pick("Update to", "Cập nhật lên"))
+    }
+
     /// Title of the panel while recording.
     #[must_use]
     pub fn recording(self, title: &str) -> String {

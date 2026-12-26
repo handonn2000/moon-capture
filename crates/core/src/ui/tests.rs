@@ -660,7 +660,9 @@ fn the_first_start_ends_with_one_click() {
         system,
         &now(),
     );
-    assert_eq!(effects, [Effect::ListModels, FORGET, Effect::ShowWelcome]);
+    let later = Effect::Later(LOOK, Timer::Update);
+    let expected = [Effect::ListModels, FORGET, Effect::ShowWelcome, Effect::LookForUpdate, later];
+    assert_eq!(effects, expected);
     assert_eq!(app.status().sign, Sign::Crescent, "the window says what is needed");
     let begin = app.welcome().begin.action;
     let effects = app.handle(Event::Clicked(begin), &now());
@@ -670,6 +672,61 @@ fn the_first_start_ends_with_one_click() {
 }
 
 /// A notification can be clicked after the app has started again, so it only has text.
+#[test]
+fn a_new_version_is_installed_with_one_click() {
+    let mut d = driver();
+    let newest = |text: &str| Event::Updater(UpdaterNews::Newest(text.parse().ok()));
+    for old in ["", "0.0.9", env!("CARGO_PKG_VERSION")] {
+        d.send(newest(old));
+        assert!(cards(&d.app).is_empty(), "{old:?} is not new");
+    }
+    d.send(newest("9.0.0"));
+    assert_eq!(cards(&d.app), ["MoonCapture 9.0.0 is available"]);
+    assert!(sources(&d.app).is_some(), "nothing urgent");
+    d.send(Event::System(System { screen: false, ..Driver::system() }));
+    assert_eq!(cards(&d.app).len(), 2, "it may also help whoever cannot record");
+    d.send(Event::System(Driver::system()));
+    d.click(Action::Dismiss(News::Update));
+    d.send(newest("9.0.0"));
+    assert!(cards(&d.app).is_empty(), "once is enough");
+    assert!(format!("{:?}", d.app.menu()).contains("Update to 9.0.0"));
+
+    let version = "9.0.0".parse().unwrap();
+    assert_eq!(d.click(Action::Update), [Effect::Update(version)]);
+    assert_eq!(d.click(Action::Update), [], "it is on its way");
+    d.send(Event::Updater(UpdaterNews::Failed));
+    assert_eq!(cards(&d.app), ["The app was not updated"]);
+    assert_eq!(d.click(Action::Update), [Effect::Update(version)]);
+    let effects = d.send(Event::Updater(UpdaterNews::Ready));
+    assert_eq!(effects, [Effect::FinishUpdate, Effect::Quit]);
+}
+
+#[test]
+fn an_update_waits_for_the_recording() {
+    let mut d = driver();
+    d.send(Event::Updater(UpdaterNews::Newest("9.0.0".parse().ok())));
+    d.click(Action::Update);
+    d.start("Zoom");
+    assert_eq!(d.send(Event::Updater(UpdaterNews::Ready)), []);
+    assert_eq!(d.click(Action::Update), []);
+    assert!(!format!("{:?}", d.app.menu()).contains("9.0.0"));
+    d.finish(Reason::Asked, MINUTE, None);
+    assert_eq!(cards(&d.app), ["The new version is ready"]);
+    assert_eq!(d.click(Action::Update), [Effect::FinishUpdate, Effect::Quit]);
+}
+
+#[test]
+fn nobody_looks_for_new_versions_against_the_will_of_the_user() {
+    let mut d = driver();
+    let later = Effect::Later(LOOK, Timer::Update);
+    let timer = || Event::Timer(Timer::Update);
+    assert_eq!(d.send(timer()), [Effect::LookForUpdate, later.clone()]);
+    assert_eq!(d.click(Action::Set(Change::Updates(false))), [Effect::SaveSettings]);
+    assert_eq!(d.send(timer()), [later]);
+    let on = d.click(Action::Set(Change::Updates(true)));
+    assert_eq!(on, [Effect::SaveSettings, Effect::LookForUpdate]);
+}
+
 #[test]
 fn actions_survive_as_text() {
     let paths = [Action::Open("/a/Họp.md".into()), Action::Retry("/s".into())];

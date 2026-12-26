@@ -98,7 +98,7 @@ impl Listener {
     pub(crate) fn recognize(&mut self, engine: &mut dyn Engine) -> Result<(), TranscribeError> {
         let Some(piece) = self.waiting.pop_front() else { return Ok(()) };
         let failed = at(&self.journal_path);
-        if self.journal.progress().must_skip() {
+        if self.journal.progress().must_skip(piece.span) {
             tracing::warn!(source = self.source.name(), ?piece.span, "left out");
             return self.journal.skipped(piece.span).map_err(failed);
         }
