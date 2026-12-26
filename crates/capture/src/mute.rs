@@ -95,9 +95,8 @@ fn look_after(app: i32, wishes: &Receiver<bool>, inbox: &Inbox) {
 
 /// All taps of a recording.
 ///
-/// None is removed before the recording ends. macOS 26 sometimes forgets a program that it records
-/// when a tap for that program goes away: ScreenCaptureKit then delivers silence for it until the
-/// stream is started again. So a tap that is not needed now only rests.
+/// None is removed before the recording ends, so that macOS has less to change under the streams
+/// that record. A tap that is not needed now only rests.
 #[derive(Default)]
 struct Taps(Vec<Tap>);
 

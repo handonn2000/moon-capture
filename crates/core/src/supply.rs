@@ -142,9 +142,61 @@ impl Supply {
     }
 }
 
+/// How long the sound of the Mac may be silent before a new stream is needed. If that one is silent
+/// as well, there is probably nothing to hear, so this doubles up to the second number.
+const SILENT: Duration = Duration::from_secs(5);
+const MAX_SILENT: Duration = Duration::from_secs(60);
+
+/// Decides when a stream that delivers nothing but zeros has to be replaced.
+///
+/// macOS 26 can lose a program that it records. The stream goes on, but it is silent until there
+/// is a new one. We cannot see the difference to an app that is really silent, but in that case
+/// there is nothing to lose.
+#[derive(Clone, Copy, Debug)]
+pub struct Silence {
+    since: CaptureTime,
+    limit: Duration,
+}
+
+impl Silence {
+    /// Nothing was heard yet.
+    #[must_use]
+    pub fn new(now: CaptureTime) -> Self {
+        Self { since: now, limit: SILENT }
+    }
+
+    /// There was a sound.
+    pub fn ends(&mut self, now: CaptureTime) {
+        *self = Self::new(now);
+    }
+
+    /// Whether to replace the stream now.
+    pub fn is_too_long(&mut self, now: CaptureTime) -> bool {
+        if now < self.since.plus(self.limit) {
+            return false;
+        }
+        *self = Self { since: now, limit: (self.limit * 2).min(MAX_SILENT) };
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silence_needs_a_new_stream() {
+        let mut silence = Silence::new(at(0.0));
+        let mut looks = |from: u32, to: u32| -> Vec<u32> {
+            (from..to).filter(|now| silence.is_too_long(at(f64::from(*now)))).collect()
+        };
+        assert_eq!(looks(0, 200), [5, 15, 35, 75, 135, 195]);
+        silence.ends(at(200.0));
+        let mut looks = |from: u32, to: u32| -> Vec<u32> {
+            (from..to).filter(|now| silence.is_too_long(at(f64::from(*now)))).collect()
+        };
+        assert_eq!(looks(200, 220), [205, 215]);
+    }
 
     fn at(seconds: f64) -> CaptureTime {
         CaptureTime((seconds * 1e9) as i64 + 7_000_000_000)

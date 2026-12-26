@@ -4,7 +4,7 @@
 //! time line. macOS and the app only send it messages, so there is nothing to lock.
 
 use std::{
-    fmt, io,
+    fmt, io, mem,
     panic::{self, AssertUnwindSafe},
     path::PathBuf,
     thread,
@@ -19,7 +19,7 @@ use mooncapture_core::{
     session::{Manifest, Role as SessionRole, Session, SessionError, SessionLock, Source, State},
     settings::{Microphone, Settings, SystemSound},
     spool::SpoolWriter,
-    supply::{Next, Supply},
+    supply::{Next, Silence, Supply},
     time::CaptureTime,
     video::bit_rate,
 };
@@ -192,6 +192,8 @@ struct Feed {
     errors: Count,
     /// Whether the app knows that there is no stream.
     told: bool,
+    /// Whether we have ended the last stream because it was silent. That is no news for the user.
+    renewed: bool,
 }
 
 impl Feed {
@@ -202,6 +204,7 @@ impl Feed {
             stream: None,
             errors: Count::default(),
             told: false,
+            renewed: false,
         }
     }
 
@@ -264,8 +267,9 @@ struct Recording<'a, R: Fn(Event)> {
     main: Feed,
     /// Why there is no main stream.
     lost: Option<CaptureError>,
-    /// The stream for all sound of the Mac, if it needs one of its own.
+    /// The stream for the sound of the Mac or of the app.
     system_sound: Option<Feed>,
+    silence: Silence,
     microphone: Option<Device>,
     /// The microphone that macOS was asked to change to, and when.
     asked_microphone: Option<(Device, Instant)>,
@@ -309,15 +313,13 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         let spools = if session.is_some() { sources.len() as u64 * SPEECH_BYTES } else { 0 };
         let bytes_per_second = Movie::bytes_per_second(video, &tracks) + spools;
 
-        // The sound of a stream is that of its picture. If all sound is wanted together with one
-        // window, it needs a stream of its own.
-        let all_sound = settings.system_sound == SystemSound::Everything;
-        let needs_system_sound = all_sound && content.kind() != Kind::Display;
+        // The sound has a stream of its own, so that it can be replaced alone. See `Silence`.
+        let needs_system_sound = sources.contains(&Source::System);
         let plan = Plan {
             size,
             frame_rate: settings.frame_rate,
             show_pointer: settings.show_pointer,
-            sound: settings.system_sound != SystemSound::Off && !needs_system_sound,
+            sound: false,
             microphone: sources.contains(&Source::Microphone),
         };
 
@@ -354,6 +356,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             main: Feed::new(Role::Main),
             lost: None,
             system_sound: needs_system_sound.then(|| Feed::new(Role::SystemSound)),
+            silence: Silence::new(asked),
             microphone: None,
             asked_microphone: None,
             bad_buffers: Count::default(),
@@ -468,6 +471,9 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         let Some(at) = sample.time() else { return };
         match sample.sound() {
             Ok(s) => {
+                if source == Source::System && s.samples.iter().any(|sample| *sample != 0.0) {
+                    self.silence.ends(now());
+                }
                 let sound = Sound { rate: s.rate, channels: s.channels, samples: &s.samples };
                 self.assembler.sound(source, at, sound);
             }
@@ -519,6 +525,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             self.look_after(Role::Main);
             // macOS can get stuck when two streams start at the same time.
             if self.main.supply.is_running() {
+                self.look_at_silence();
                 self.look_after(Role::SystemSound);
             }
             if self.is_hopeless() {
@@ -562,7 +569,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
             Next::Runs => self.runs(role),
             Next::Start => {
                 let attempt = feed.attempt;
-                if attempt.number > 1 {
+                if attempt.number > 1 && !mem::take(&mut feed.renewed) {
                     let news = feed.tell(true);
                     news.into_iter().for_each(self.report);
                 }
@@ -570,6 +577,16 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
                     Role::Main => {
                         let filter = self.content.filter();
                         let stream = Stream::start(filter, &self.plan, attempt, self.inbox);
+                        self.asked(role, stream);
+                    }
+                    // The sound of a stream is that of its picture.
+                    Role::SystemSound
+                        if self.content.kind() == Kind::Display
+                            || self.settings.system_sound != SystemSound::Everything =>
+                    {
+                        let filter = self.content.filter();
+                        let plan = Plan::system_sound();
+                        let stream = Stream::start(filter, &plan, attempt, self.inbox);
                         self.asked(role, stream);
                     }
                     Role::SystemSound => {
@@ -580,6 +597,16 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
                     }
                 }
             }
+        }
+    }
+
+    /// Replaces the stream for the sound if it has been silent for long.
+    fn look_at_silence(&mut self) {
+        let Some(feed) = &mut self.system_sound else { return };
+        if feed.supply.is_running() && self.silence.is_too_long(now()) {
+            tracing::debug!(attempt = ?feed.attempt, "a new stream, because this one is silent");
+            (feed.stream, feed.renewed) = (None, true);
+            feed.supply.ended(now());
         }
     }
 
@@ -725,7 +752,7 @@ impl<'a, R: Fn(Event)> Recording<'a, R> {
         if self.started {
             stream::stop(streams);
         }
-        // Only now, because the stream may lose the sound of the app with this.
+        // Only now, so that nothing changes for the streams before they have ended.
         self.muter = None;
         while let Some(message) = self.messages.next(Duration::ZERO) {
             match message {
@@ -1055,7 +1082,6 @@ mod tests {
     #[test]
     #[ignore = "records the screen and plays a tone"]
     fn a_muted_app_is_recorded_but_not_heard() {
-        const KILLED: &str = "after that was killed";
         let Ok(name) = env::var("MOONCAPTURE_LOUDSPEAKER") else {
             println!(
                 "not tested: MOONCAPTURE_LOUDSPEAKER names a loudspeaker that can be recorded"
@@ -1086,8 +1112,7 @@ mod tests {
         let (inbox, messages) = inbox();
         let muter = Muter::new(app, inbox);
         part("before", true);
-        // macOS 26 lost the sound of the app about once in 15 times when a tap was removed.
-        for _ in 0..40 {
+        for _ in 0..3 {
             muter.mute(true);
             part("muted", false);
             muter.mute(false);
@@ -1102,7 +1127,9 @@ mod tests {
         part("muted by another process", false);
         other.kill().unwrap();
         other.wait().unwrap();
-        part(KILLED, true);
+        part("after that was killed", true);
+        // On macOS 26, this is enough to lose a program that plays all the time.
+        thread::sleep(Duration::from_secs(95));
         assert!(messages.next(Duration::ZERO).is_none(), "macOS refuses to mute");
         player.kill().unwrap();
         player.wait().unwrap();
@@ -1112,19 +1139,20 @@ mod tests {
         let (ending, _) = finish(&events);
         let movie = probe(&ending.movie.unwrap());
         check(&movie, ending.length.0 as f64 / 1e9, 30.0);
-        let results = parts.into_iter().map(|(name, heard, from, to)| {
-            let loudest = |track: usize| {
-                let start = movie.length - end;
-                movie.sounds[track].loudest(start + from, start + to)
-            };
-            let (recorded, loudspeaker) = (loudest(1), loudest(2));
-            println!("{name}: recorded {recorded:.3}, loudspeaker {loudspeaker:.3}");
-            // The process that is killed is the one that records, so nothing is recorded then.
-            (recorded > 0.1 || name == KILLED)
-                && (loudspeaker > 0.1) == heard
-                && (heard || loudspeaker < 0.01)
+        let start = movie.length - end;
+        for (name, heard, from, to) in parts {
+            let loudspeaker = movie.sounds[2].loudest(start + from, start + to);
+            println!("{name}: loudspeaker {loudspeaker:.3}");
+            assert!(if heard { loudspeaker > 0.1 } else { loudspeaker < 0.01 }, "{name}");
+        }
+        let seconds = 0..end as u32;
+        let line = seconds.map(|second| {
+            let from = start + f64::from(second);
+            if movie.sounds[1].loudest(from, from + 1.0) > 0.1 { '#' } else { '.' }
         });
-        assert!(results.collect::<Vec<_>>().iter().all(|good| *good));
+        let line: String = line.collect();
+        println!("recorded: {line}");
+        assert!(!line.contains("........"), "the sound of the app is lost");
     }
 
     #[test]
