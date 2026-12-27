@@ -104,9 +104,8 @@ only if you trust this repository.
 
 ### Updates
 
-From the version after 0.1.1 on, MoonCapture looks for new versions by itself. Click "Update" in the
-panel, and it downloads the new version, checks it and opens again. It never does so while it
-records. To turn this off, go to Settings > General. The command above updates the app as well.
+MoonCapture looks for new versions by itself. Click "Update" in the panel, and it downloads the new
+version, checks it and opens again. It never does so while it records. To turn this off, go to Settings > General. The command above updates the app as well.
 
 ### First start
 
