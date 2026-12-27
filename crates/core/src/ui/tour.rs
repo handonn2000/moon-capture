@@ -18,6 +18,7 @@ use crate::{
     session::{FORMAT, Outcome},
     settings::{Model, Replacement, Settings},
     time::RecordingTime,
+    update::News as UpdaterNews,
     video::PixelSize,
 };
 
@@ -291,6 +292,20 @@ pub fn moments(places: &Places, locale: Locale, now: &ZonedDateTime) -> Vec<(&'s
     d.click(Action::Download(Model::Compact));
     d.send(Event::DownloaderEnded(Model::Compact, Some(1)));
     keep("broken", &d);
+
+    let mut d = ready.clone();
+    if let Ok(version) = "9.9.9".parse() {
+        d.send(Event::Updater(UpdaterNews::Newest(Some(version))));
+    }
+    keep("update", &d);
+    d.click(Action::Update);
+    keep("updating", &d);
+    d.send(Event::Updater(UpdaterNews::Failed));
+    keep("update-failed", &d);
+    d.click(Action::Update);
+    d.click(Action::Choose);
+    d.send(Event::Updater(UpdaterNews::Ready));
+    keep("update-ready", &d);
 
     let mut d = Driver::with_settings(places.clone(), Settings::default(), locale, now.clone());
     d.send(Event::System(System {

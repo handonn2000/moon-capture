@@ -77,6 +77,8 @@ pub enum Action {
     LoginItem(bool),
     /// Open the page of the project.
     Website,
+    /// Install the new version of the app, and open the app again.
+    Update,
     /// Take a message away.
     Dismiss(News),
     /// End the app. A recording is saved first.
@@ -105,6 +107,8 @@ pub enum News {
     Transcript,
     /// A recording has failed.
     Problem,
+    /// There is a new version of the app.
+    Update,
 }
 
 /// A change of one setting.
@@ -129,6 +133,7 @@ pub enum Change {
     Punctuation(bool),
     Locale(Option<Locale>),
     Appearance(Appearance),
+    Updates(bool),
 }
 
 /// The pages of the settings window.

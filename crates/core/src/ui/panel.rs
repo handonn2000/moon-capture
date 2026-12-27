@@ -89,6 +89,7 @@ impl App {
                 let quiet = news.is_empty();
                 blocks.extend(news);
                 if quiet {
+                    blocks.extend(self.updates.card(text));
                     blocks.push(self.sources());
                 }
                 blocks.extend(self.recent(now));
@@ -102,6 +103,7 @@ impl App {
                     buttons: vec![button(text.open_system_settings(), Action::AllowScreen)],
                     close: None,
                 });
+                blocks.extend(self.updates.card(text));
                 blocks.push(self.sources());
             }
         }
@@ -162,6 +164,10 @@ impl App {
                 items.push(command(text.record_screen(), Action::RecordScreen, None));
                 items.push(MenuItem::Separator);
             }
+        }
+        if let (Some(version), Phase::Idle | Phase::Choosing) = (self.updates.offer(), &self.phase)
+        {
+            items.push(command(&text.update_to(version), Action::Update, None));
         }
         items.push(command(text.open_folder(), Action::OpenFolder, None));
         items.push(command(text.settings_menu(), Action::ShowSettings(Page::Video), Some(',')));

@@ -240,6 +240,7 @@ impl App {
             ("English", Some(Locale::En)),
         ];
         let locales = locales.map(|(name, v)| choice(name, v == s.locale, Change::Locale(v)));
+        let updates = Control::Switch(s.updates, Action::Set(Change::Updates(!s.updates)));
         vec![
             group(
                 None,
@@ -252,11 +253,14 @@ impl App {
             ),
             group(
                 None,
-                vec![row(
-                    &text.version(env!("CARGO_PKG_VERSION")),
-                    Some(text.open_source()),
-                    Control::Button(button(text.website(), Action::Website)),
-                )],
+                vec![
+                    row(text.look_for_updates(), Some(text.look_for_updates_note()), updates),
+                    row(
+                        &text.version(env!("CARGO_PKG_VERSION")),
+                        Some(text.open_source()),
+                        Control::Button(button(text.website(), Action::Website)),
+                    ),
+                ],
                 None,
             ),
         ]

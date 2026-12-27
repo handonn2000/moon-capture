@@ -3,6 +3,18 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- The app looks for new versions and installs them with one click on "Update". It never does so
+  while it records. Settings > General has a switch for it
+
+### Fixed
+
+- When the transcriber crashed twice at the same place, a few words could be left out although a third
+  try would have found them
+
 ## [0.1.1] - 2026-12-27
 
 The first version.

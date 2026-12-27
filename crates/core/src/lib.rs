@@ -24,4 +24,5 @@ pub mod time;
 pub mod timeline;
 pub mod transcript;
 pub mod ui;
+pub mod update;
 pub mod video;

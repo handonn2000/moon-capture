@@ -61,6 +61,8 @@ pub struct Progress {
     pub done: u64,
     /// How often the segment after `done` was started without being finished.
     pub attempts: u32,
+    /// This segment. After a restart it can be cut a little differently, and is a new one then.
+    tried: Option<Span>,
     /// Number of segments that were given up.
     pub skipped: usize,
 }
@@ -69,8 +71,9 @@ impl Progress {
     fn apply(&mut self, line: Line) {
         let done = match line {
             Line::Journal(_) => return,
-            Line::Trying(_) => {
-                self.attempts += 1;
+            Line::Trying(span) => {
+                let again = self.tried.replace(span) == Some(span);
+                self.attempts = if again { self.attempts + 1 } else { 1 };
                 return;
             }
             Line::Segment { span, words } => {
@@ -89,10 +92,10 @@ impl Progress {
         self.attempts = 0;
     }
 
-    /// Whether the next segment has killed the process too often and must be left out.
+    /// Whether this segment has killed the process too often and must be left out.
     #[must_use]
-    pub fn must_skip(&self) -> bool {
-        self.attempts >= MAX_ATTEMPTS
+    pub fn must_skip(&self, span: Span) -> bool {
+        self.attempts >= MAX_ATTEMPTS && self.tried == Some(span)
     }
 
     /// Reads the usable part of a journal and its length in bytes.
@@ -247,18 +250,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (path, _) = sample(dir.path());
         let bad = Span { from: 2300, to: 2500 };
+        // Cut in another way, so it says nothing about the other one.
+        open(&path).trying(Span { from: 2290, to: 2500 }).unwrap();
         for attempt in 0..2 {
             let mut j = open(&path);
-            assert_eq!(j.progress().attempts, attempt);
-            assert!(!j.progress().must_skip());
+            assert_eq!(j.progress().attempts, attempt.max(1));
+            assert!(!j.progress().must_skip(bad));
             j.trying(bad).unwrap();
         }
         let mut j = open(&path);
-        assert!(j.progress().must_skip());
+        assert!(j.progress().must_skip(bad));
         j.skipped(bad).unwrap();
         let p = open(&path).into_progress();
         assert_eq!((p.done, p.attempts, p.skipped), (2500, 0, 1));
-        assert!(!p.must_skip());
+        assert!(!p.must_skip(bad));
     }
 
     #[test]

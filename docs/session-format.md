@@ -72,7 +72,8 @@ recording.
 order of time, and everything before the latest `to` is finished.
 
 - `trying` comes before a segment is recognised. If the process dies, the line stays
-  without a `segment` after it. After two such lines in a row the segment is `skipped`.
+  without a `segment` after it. After two such lines in a row with the same `from` and `to`
+  the segment is `skipped`.
 - `quiet` says that there is no speech up to a point, so that a restart need not listen
   to hours of silence again.
 
