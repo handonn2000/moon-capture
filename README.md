@@ -42,7 +42,8 @@ Every recording gets a folder of its own, such as `2026-12-26_21.07_Zoom`. In it
 ## Features
 
 **Private by design**
-- Speech is recognised on your Mac, and also works offline. The only download is the speech model
+- Speech is recognised on your Mac, and also works offline. The speech model is downloaded
+  once
 - The app itself has no network code. A small script asks GitHub for new versions, and you can turn
   that off
 
@@ -57,7 +58,7 @@ Every recording gets a folder of its own, such as `2026-12-26_21.07_Zoom`. In it
 - One window, one app or the whole screen. The sound of all apps, of one app, or none
 - Pause, mute yourself and change the microphone while it records
 - Mute the recorded app for yourself, and listen to something else. The movie and the transcript
-  keep its sound
+  keep its sound. Choose "Only the Recorded App" first, so that your music stays out of them
 - Up to 60 pictures per second, HEVC or H.264, Full HD up to the full size of the screen
 - If the app is killed, the movie still plays, up to the last ten seconds. The transcript is
   finished at the next start
@@ -92,7 +93,8 @@ curl -fsSL https://raw.githubusercontent.com/handonn2000/moon-capture/main/insta
 ```
 
 It downloads the newest [release](https://github.com/handonn2000/moon-capture/releases), checks it,
-copies the app to Applications and opens it. It never asks for your password. You can [read the script](install.sh) first.
+copies the app to Applications and opens it. It never asks for your password. You can
+[read the script](install.sh) first.
 
 ### With the disk image
 
@@ -105,26 +107,34 @@ only if you trust this repository.
 ### Updates
 
 MoonCapture looks for new versions by itself. Click "Update" in the panel, and it downloads the new
-version, checks it and opens again. It never does so while it records. To turn this off, go to Settings > General. The command above updates the app as well.
+version, checks it and opens again. It never does so while it records. To turn this off, go to
+Settings > General. The command above updates the app as well, once you have quit it.
 
 ### First start
 
 MoonCapture asks for the permission to record the screen and the microphone, and downloads the
 speech model once. After that it is an icon in the menu bar and nothing else. If you do not see it,
 because the menu bar is full or the camera of a MacBook is in the way, open the app again to get its
-panel.
+panel. When you mute a recorded app for the first time, macOS asks for one more permission.
 
 Recordings are in `Movies/MoonCapture`. To remove the app, quit it and put it into the trash, together
-with `~/Library/Application Support/MoonCapture`, which has the settings and the speech model.
+with `~/Library/Application Support/MoonCapture`, which has the settings and the speech model, and
+`~/Library/Logs/MoonCapture`.
 
 ## Good to know
 
 This is version 0.1, and it is young.
 
-- Not tested yet: real meetings, recordings of more than ten minutes, and choosing a single window
-  or app since its last correction. "Record This Screen" is tested from the click to the transcript.
-  Try it before a meeting that matters, and
-  [tell us](https://github.com/handonn2000/moon-capture/issues) what goes wrong
+- Not tested yet: a real meeting from start to end, recordings of more than ten minutes, and muting
+  the recorded app on macOS 27. Choosing a window or an app has hardly been tried on real Macs.
+  "Record This Screen" is tested on macOS 15, 26 and 27, from the click to the transcript. Try it
+  before a meeting that matters, and [tell us](https://github.com/handonn2000/moon-capture/issues)
+  what goes wrong
+- macOS 26 sometimes stops delivering the sound of an app in the middle of a recording. MoonCapture
+  gets it back after about five seconds, but it cannot notice this while another app plays sound,
+  too. "Only the Recorded App" avoids that
+- A browser counts as one app. "Only the Recorded App" records all of its tabs, and muting it mutes
+  them all
 - "Others" is everybody else together. It does not tell them apart
 - Headphones give the best transcript
 - Zoom closes and opens windows during a meeting. Choose "Share All Application Windows" and not one
