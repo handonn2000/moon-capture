@@ -30,20 +30,57 @@ subscription, no bot that joins your call.
 curl -fsSL https://raw.githubusercontent.com/handonn2000/moon-capture/main/install.sh | sh
 ```
 
-## What you get
+## What you can do with it
 
-Every recording gets a folder of its own, such as `2026-12-26_21.07_Zoom`. In it are the movie
-(`.mp4`), subtitles for it (`.srt`) and a text to read and search (`.md`). For example:
+### Keep working while it records
+
+Pick the window of the meeting, then use your Mac as usual. Mail, notes or a browser can cover the
+meeting, and the movie still shows only the meeting. Just do not minimise the window to the Dock.
+
+<img src="docs/images/work-meanwhile.gif" width="840"
+  alt="You pick the meeting window, the recording starts, and another app covers the meeting. The recording still shows only the meeting">
+
+### Mute the meeting for yourself, and still record it
+
+Two meetings at once, or a long part that is not about you? Click the loudspeaker next to "Others".
+You no longer hear the meeting and can listen to something else, while the movie and the transcript
+keep its sound. Set "Sound of the Mac" to "Only the Recorded App" first, so that your music stays out
+of the recording.
+
+<img src="docs/images/mute-app.gif" width="840"
+  alt="A click on the loudspeaker makes the meeting silent for you. The meeting and your voice are still recorded, your music is not">
+
+### Talk now, read later
+
+The transcript is written while you talk, so you hardly wait for it at the end. Every recording gets
+a folder of its own, such as `2026-12-26_21.07_Zoom`, with the movie (`.mp4`), subtitles for it
+(`.srt`) and a text to read and search (`.md`).
+
+<img src="docs/images/transcript.gif" width="840"
+  alt="After Stop and Save the transcript is ready. The folder has the movie, the subtitles and the text, which says who said what">
+
+With the app in Vietnamese, the text looks like this:
 
 > **00:00:03 Người khác:** Chào mọi người, hôm nay mình review lại roadmap quý một nhé.
 >
 > **00:00:09 Tôi:** Dạ, em share màn hình luôn. Phần backend đã deploy lên staging rồi ạ.
 
+<sub>The animations are illustrations, made with pictures of the real app and an invented meeting.</sub>
+
+### And also
+
+- **Look up who said what:** search the text for a name or a number, then jump to that time in the
+  movie
+- **Keep a webinar or an online lesson:** record the browser and switch the microphone off
+- **Make a demo or a tutorial with subtitles:** record the screen while you explain, and the `.srt`
+  is there when you stop
+- **Get the text of an old recording:** [transcribe a file](#transcribe-a-file) that another program
+  has made
+
 ## Features
 
 **Private by design**
-- Speech is recognised on your Mac, and also works offline. The speech model is downloaded
-  once
+- Speech is recognised on your Mac, and also works offline. The speech model is downloaded once
 - The app itself has no network code. A small script asks GitHub for new versions, and you can turn
   that off
 
@@ -52,13 +89,10 @@ Every recording gets a folder of its own, such as `2026-12-26_21.07_Zoom`. In it
 - Vietnamese with English words mixed in, or English
 - The echo of your loudspeakers is removed from the text
 - Your own list of names and terms that are often heard wrong
-- It is written while the meeting runs, so you hardly wait at the end
 
 **Recording that you can rely on**
 - One window, one app or the whole screen. The sound of all apps, of one app, or none
 - Pause, mute yourself and change the microphone while it records
-- Mute the recorded app for yourself, and listen to something else. The movie and the transcript
-  keep its sound. Choose "Only the Recorded App" first, so that your music stays out of them
 - Up to 60 pictures per second, HEVC or H.264, Full HD up to the full size of the screen
 - If the app is killed, the movie still plays, up to the last ten seconds. The transcript is
   finished at the next start
