@@ -51,7 +51,13 @@ pub fn follow(
     let mut tracks = Vec::new();
     for source in &manifest.sources {
         let detector = engine.detector()?;
-        tracks.push(Listener::open(session, *source, &manifest.transcript, detector)?);
+        tracks.push(Listener::open(
+            session,
+            *source,
+            &manifest.transcript,
+            detector,
+            engine.pieces(),
+        )?);
     }
 
     let mut complete = false;

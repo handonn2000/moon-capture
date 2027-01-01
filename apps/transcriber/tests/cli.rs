@@ -60,11 +60,11 @@ fn lists_models_that_are_not_here() {
     let data = tempfile::tempdir().unwrap();
     let (code, events) = run(data.path(), &["models", "list"]);
     assert_eq!(code, Some(0));
-    let [Event::Model { id, size, missing }, Event::Model { id: other, .. }] = &events[..] else {
-        panic!("{events:?}");
-    };
-    assert_eq!((id.as_str(), other.as_str()), ("compact", "accurate"));
-    assert_eq!(size, missing);
+    let models = events.iter().map(|event| match event {
+        Event::Model { id, size, missing } if size == missing => id.as_str(),
+        _ => panic!("{event:?}"),
+    });
+    assert_eq!(models.collect::<Vec<_>>(), ["compact", "accurate", "tiny"]);
     assert!(fs::read_dir(data.path()).unwrap().next().is_none(), "looking changes nothing");
 }
 

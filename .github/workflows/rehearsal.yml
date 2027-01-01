@@ -55,6 +55,18 @@ jobs:
       - name: From the first start to the transcript
         if: ${{ !cancelled() }}
         run: MoonCapture --rehearse first-start "$RUNNER_TEMP/first" -AppleLanguages '(vi)'
+      # It is the only one that does not run on the graphics processor.
+      - name: A transcript with the Tiny model
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir "$RUNNER_TEMP/tiny" && cd "$RUNNER_TEMP/tiny"
+          data="$RUNNER_TEMP/home/data"
+          mooncapture-transcriber --data-dir "$data" models pull tiny
+          say -v Linh -o talk.aiff "Xin chào mọi người. Hôm nay chúng ta họp về kế hoạch tuần sau."
+          afconvert -f m4af -d aac talk.aiff talk.m4a
+          /usr/bin/time -l mooncapture-transcriber --data-dir "$data" file --model tiny --language vi talk.m4a
+          cat talk.srt
+          grep -qi "kế hoạch" talk.srt
       - name: Quit while it records
         if: ${{ !cancelled() }}
         run: |

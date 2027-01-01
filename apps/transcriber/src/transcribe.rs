@@ -11,8 +11,8 @@ use mooncapture_core::{
     spool::SpoolWriter,
 };
 use mooncapture_speech::{
-    CunCapu, DecodeError, Heard, ModelFiles, Models, NativeEngine, Processor, Punctuation, decode,
-    follow, write_transcript,
+    CunCapu, DecodeError, Heard, ModelFiles, Models, Processor, Punctuation, decode, follow, load,
+    write_transcript,
 };
 
 use crate::{args::FileArguments, failure::Failure, output::Output};
@@ -114,9 +114,8 @@ fn listen(
     processor: Processor,
     output: &mut Output,
 ) -> Result<Heard, Failure> {
-    let mut engine =
-        NativeEngine::load(&files.recognizer, &files.detector, &request.language, processor)?;
-    let heard = follow(session, &mut engine, &mut |position| {
+    let mut engine = load(files, &request.language, processor)?;
+    let heard = follow(session, engine.as_mut(), &mut |position| {
         let (done_ms, total_ms) = (position.done_ms, position.total_ms);
         output.progress(Event::Progress { done_ms, total_ms });
     })?;

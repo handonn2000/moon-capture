@@ -17,6 +17,7 @@ use crate::Result;
 #[derive(Debug, Deserialize)]
 struct Metadata {
     packages: Vec<Package>,
+    workspace_members: BTreeSet<String>,
     resolve: Resolve,
 }
 
@@ -28,7 +29,6 @@ struct Package {
     license: Option<String>,
     repository: Option<String>,
     manifest_path: String,
-    source: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -104,7 +104,9 @@ fn linked<'a>(metadata: &'a Metadata, programs: &[&str]) -> Vec<&'a Package> {
     let mut packages: Vec<_> = metadata
         .packages
         .iter()
-        .filter(|package| package.source.is_some() && seen.contains(&package.id))
+        .filter(|package| {
+            !metadata.workspace_members.contains(&package.id) && seen.contains(&package.id)
+        })
         .collect();
     packages.sort_by_key(|package| (&package.name, &package.version));
     packages
@@ -133,7 +135,9 @@ mod tests {
     #[test]
     fn every_library_has_its_license() {
         let text = collect(&["mooncapture", "mooncapture-transcriber"]).expect("cargo works");
-        for part in ["objc2-app-kit ", "transcribe-cpp-sys ", "Permission is hereby granted"] {
+        for part in
+            ["objc2-app-kit ", "transcribe-cpp-sys ", "tinyasr ", "Permission is hereby granted"]
+        {
             assert!(text.contains(part), "{part}");
         }
         assert!(!text.contains("proptest "), "libraries of tests are not in the app");

@@ -10,12 +10,13 @@ publish.workspace = true
 
 [features]
 default = ["engine"]
-# The native speech library. Without it the crate builds in seconds and can do everything
+# The speech libraries. Without them the crate builds in seconds and can do everything
 # except recognise speech.
-engine = ["dep:transcribe-cpp"]
+engine = ["dep:transcribe-cpp", "dep:tinyasr", "dep:flate2"]
 
 [dependencies]
 blake2.workspace = true
+flate2 = { workspace = true, optional = true }
 jiff.workspace = true
 mooncapture-core.workspace = true
 serde.workspace = true
@@ -23,6 +24,7 @@ serde_json.workspace = true
 sha2.workspace = true
 symphonia.workspace = true
 thiserror.workspace = true
+tinyasr = { workspace = true, optional = true }
 tracing.workspace = true
 tract-onnx.workspace = true
 unicode-normalization.workspace = true

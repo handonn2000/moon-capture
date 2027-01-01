@@ -27,8 +27,28 @@ pub trait SpeechDetector {
     fn feed(&mut self, sound: &[f32]) -> Result<Vec<f32>, EngineError>;
 }
 
+/// How long the pieces of speech are that an engine gets, in milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pieces {
+    /// Speech after a shorter pause than this goes into the same piece.
+    pub join: u64,
+    /// Longest piece.
+    pub longest: u64,
+}
+
+impl Default for Pieces {
+    fn default() -> Self {
+        Self { join: 1_000, longest: 15_000 }
+    }
+}
+
 /// Turns speech into words. All sound is 16 kHz, mono, from -1 to 1.
 pub trait Engine {
+    /// The pieces with which this engine makes the fewest errors.
+    fn pieces(&self) -> Pieces {
+        Pieces::default()
+    }
+
     /// A detector for one more track.
     ///
     /// # Errors

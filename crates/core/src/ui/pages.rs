@@ -178,6 +178,7 @@ impl App {
         let (name, note) = match model {
             Model::Compact => (text.compact(), text.compact_note()),
             Model::Accurate => (text.accurate(), text.accurate_note()),
+            Model::Tiny => (text.tiny(), text.tiny_note()),
         };
         let chosen = self.settings.model == model;
         let state = self.models.get(model);
