@@ -37,12 +37,14 @@ SOFTWARE.
 ## Speech recognition
 
 The transcriber contains
-[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) with ggml (MIT).
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) with ggml (MIT), and [tinyASR](https://github.com/dkaraush/tinyasr) by Telegram (Apache-2.0),
+whose source and licence are in `third_party/tinyasr`.
 
 The user downloads these files on demand. They are not part of MoonCapture:
 
 | File | Author | Licence |
 |---|---|---|
 | [Cohere Transcribe 2 Nano](https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf) and [Cohere Transcribe 2](https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf) | Cohere, converted by Handy | Apache-2.0 |
+| [tinyASR](https://huggingface.co/TelegramMessenger/TinyASR), with a copy of Silero VAD (MIT) | Telegram | Apache-2.0 |
 | [Silero VAD 6.2](https://huggingface.co/ggml-org/whisper-vad) | Silero, converted by ggml.org | MIT |
 | [CunCAPU](https://huggingface.co/cun-research/CunCAPU), punctuation for Vietnamese | Cun Research | CC BY-SA 4.0 |

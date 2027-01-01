@@ -22,8 +22,9 @@ use crate::{
     video::PixelSize,
 };
 
-/// Bytes of the two speech models.
-const SIZES: [(Model, u64); 2] = [(Model::Compact, 557_000_000), (Model::Accurate, 1_433_000_000)];
+/// Bytes of the speech models.
+const SIZES: [(Model, u64); 3] =
+    [(Model::Compact, 557_000_000), (Model::Accurate, 1_434_000_000), (Model::Tiny, 102_000_000)];
 
 /// How long the recording runs in the pictures, in milliseconds.
 const LENGTH: u64 = (42 * 60 + 10) * 1000;
@@ -44,7 +45,7 @@ impl Driver {
     #[must_use]
     pub fn new(places: Places, locale: Locale, now: ZonedDateTime) -> Self {
         let mut driver = Self::with_settings(places, welcomed(), locale, now);
-        driver.models([0, SIZES[1].1]);
+        driver.models([0, SIZES[1].1, SIZES[2].1]);
         driver
     }
 
@@ -96,7 +97,7 @@ impl Driver {
     }
 
     /// The transcriber lists the models, with the bytes that are missing.
-    pub fn models(&mut self, missing: [u64; 2]) -> Vec<Effect> {
+    pub fn models(&mut self, missing: [u64; 3]) -> Vec<Effect> {
         let lines = SIZES.into_iter().zip(missing).map(|((model, size), missing)| {
             Event::Models(TranscriberEvent::Model { id: model.id().into(), size, missing })
         });
@@ -277,7 +278,7 @@ pub fn moments(places: &Places, locale: Locale, now: &ZonedDateTime) -> Vec<(&'s
     keep("hidden-icon", &d);
 
     let mut missing = ready.clone();
-    missing.models([SIZES[0].1, SIZES[1].1]);
+    missing.models(SIZES.map(|(_, size)| size));
     keep("model", &missing);
 
     let mut d = missing.clone();
@@ -313,7 +314,7 @@ pub fn moments(places: &Places, locale: Locale, now: &ZonedDateTime) -> Vec<(&'s
         microphone: Permission::NotAsked,
         ..Driver::system()
     }));
-    d.models([SIZES[0].1, SIZES[1].1]);
+    d.models(SIZES.map(|(_, size)| size));
     keep("first-start", &d);
     d.send(Event::System(System { screen: false, ..Driver::system() }));
     d.click(Action::Download(Model::Compact));
@@ -327,7 +328,7 @@ pub fn moments(places: &Places, locale: Locale, now: &ZonedDateTime) -> Vec<(&'s
     let mut settings = welcomed();
     settings.replacements = replacements;
     let mut d = Driver::with_settings(places.clone(), settings, locale, now.clone());
-    d.models([0, SIZES[1].1]);
+    d.models([0, SIZES[1].1, SIZES[2].1]);
     d.click(Action::Set(Change::Model(Model::Compact)));
     keep("settings", &d);
 

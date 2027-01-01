@@ -10,7 +10,7 @@ use mooncapture_core::{
 };
 
 use crate::{
-    engine::{Engine, SpeechDetector},
+    engine::{Engine, Pieces, SpeechDetector},
     error::{TranscribeError, at},
     segmenter::{Piece, Segmenter},
 };
@@ -45,6 +45,7 @@ impl Listener {
         source: Source,
         request: &TranscriptRequest,
         detector: Box<dyn SpeechDetector>,
+        pieces: Pieces,
     ) -> Result<Self, TranscribeError> {
         let (sound_path, journal_path) = (session.sound(source), session.journal(source));
         let sound = SpoolReader::open(&sound_path).map_err(at(&sound_path))?;
@@ -57,7 +58,7 @@ impl Listener {
             sound_path,
             heard: done,
             detector,
-            segmenter: Segmenter::new(done),
+            segmenter: Segmenter::new(done, pieces),
             waiting: VecDeque::new(),
             journal,
             journal_path,

@@ -15,15 +15,19 @@ mod punctuation;
 mod segmenter;
 #[cfg(test)]
 mod tests;
+#[cfg(feature = "engine")]
+mod tiny;
 mod track;
 mod write;
 
 pub use decode::{DecodeError, decode};
-pub use engine::{Engine, EngineError, FRAME, SpeechDetector};
+pub use engine::{Engine, EngineError, FRAME, Pieces, SpeechDetector};
 pub use error::TranscribeError;
 pub use follow::{Heard, Position, follow};
-pub use models::{ModelError, ModelFiles, Models};
+pub use models::{ModelError, ModelFiles, Models, Recognizer};
 #[cfg(feature = "engine")]
-pub use native::{NativeEngine, Processor};
+pub use native::{NativeEngine, Processor, load};
 pub use punctuation::{CunCapu, Punctuation, punctuate};
+#[cfg(feature = "engine")]
+pub use tiny::TinyEngine;
 pub use write::write_transcript;

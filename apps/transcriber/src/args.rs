@@ -90,6 +90,8 @@ pub(crate) enum Model {
     Compact,
     /// Better with English words, needs 2 GB of free memory.
     Accurate,
+    /// Smallest and fastest, worse with English words.
+    Tiny,
 }
 
 impl From<Model> for settings::Model {
@@ -97,6 +99,7 @@ impl From<Model> for settings::Model {
         match model {
             Model::Compact => Self::Compact,
             Model::Accurate => Self::Accurate,
+            Model::Tiny => Self::Tiny,
         }
     }
 }

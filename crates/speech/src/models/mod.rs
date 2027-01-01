@@ -49,11 +49,40 @@ pub enum ModelError {
     Busy,
 }
 
+/// What recognises speech: the files of one family of models.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Recognizer<F> {
+    /// Cohere Transcribe, one file for all languages.
+    Cohere(F),
+    /// tinyASR. Its files are packed with gzip.
+    Tiny {
+        /// Recognises Vietnamese.
+        vietnamese: F,
+        /// Recognises English.
+        english: F,
+        /// Tells speech from other sound, for tinyASR itself.
+        detector: F,
+    },
+}
+
+impl<F> Recognizer<F> {
+    fn map<T>(self, f: impl Fn(F) -> T) -> Recognizer<T> {
+        match self {
+            Self::Cohere(model) => Recognizer::Cohere(f(model)),
+            Self::Tiny { vietnamese, english, detector } => Recognizer::Tiny {
+                vietnamese: f(vietnamese),
+                english: f(english),
+                detector: f(detector),
+            },
+        }
+    }
+}
+
 /// The files of a complete model.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ModelFiles {
     /// Recognises speech.
-    pub recognizer: PathBuf,
+    pub recognizer: Recognizer<PathBuf>,
     /// Tells speech from other sound.
     pub detector: PathBuf,
     /// Predicts punctuation.
@@ -95,7 +124,7 @@ impl Models {
     pub fn find(&self, model: Model) -> Option<ModelFiles> {
         let parts = Parts::of(model);
         parts.all().iter().all(|asset| self.has(asset)).then(|| ModelFiles {
-            recognizer: self.path(&parts.recognizer),
+            recognizer: parts.recognizer.map(|asset| self.path(&asset)),
             detector: self.path(&parts.detector),
             punctuation: self.path(&parts.punctuation),
             vocabulary: self.path(&parts.vocabulary),

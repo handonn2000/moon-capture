@@ -166,6 +166,8 @@ fn shared_files_stay_while_they_are_needed() {
     models.remove(Model::Accurate).unwrap();
     assert!(models.find(Model::Accurate).is_none() && models.find(Model::Compact).is_some());
     models.remove(Model::Compact).unwrap();
+    assert!(models.find(Model::Compact).is_none() && models.find(Model::Tiny).is_some());
+    models.remove(Model::Tiny).unwrap();
     let left = fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name());
     assert_eq!(left.collect::<Vec<_>>(), ["models.lock"]);
 }

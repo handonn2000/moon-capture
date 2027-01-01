@@ -2,6 +2,8 @@
 
 use mooncapture_core::settings::Model;
 
+use super::Recognizer;
+
 /// A file on Hugging Face at a fixed revision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Asset {
@@ -20,14 +22,15 @@ impl Asset {
 
     /// Name on disk. The hash is part of it, so another version of the file has another name.
     pub(super) fn name(&self) -> String {
-        format!("{}-{}", &self.sha256[..8], self.file)
+        let file = self.file.rsplit('/').next().unwrap_or(self.file);
+        format!("{}-{file}", &self.sha256[..8])
     }
 }
 
 /// The files that one model needs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Parts {
-    pub(super) recognizer: Asset,
+    pub(super) recognizer: Recognizer<Asset>,
     pub(super) detector: Asset,
     pub(super) punctuation: Asset,
     pub(super) vocabulary: Asset,
@@ -37,15 +40,26 @@ impl Parts {
     pub(super) fn of(model: Model) -> Self {
         let recognizer = match model {
             // The larger file is faster with Metal, the smaller one on a processor.
-            Model::Compact if cfg!(target_os = "macos") => NANO_Q8,
-            Model::Compact => NANO_Q4,
-            Model::Accurate => LARGE_Q4,
+            Model::Compact if cfg!(target_os = "macos") => Recognizer::Cohere(NANO_Q8),
+            Model::Compact => Recognizer::Cohere(NANO_Q4),
+            Model::Accurate => Recognizer::Cohere(LARGE_Q4),
+            // Both languages, so that changing the language needs no download.
+            Model::Tiny => {
+                Recognizer::Tiny { vietnamese: TINY_VI, english: TINY_EN, detector: TINY_SILERO }
+            }
         };
         Self { recognizer, detector: SILERO, punctuation: CUN_CAPU, vocabulary: CUN_CAPU_WORDS }
     }
 
-    pub(super) fn all(self) -> [Asset; 4] {
-        [self.recognizer, self.detector, self.punctuation, self.vocabulary]
+    pub(super) fn all(self) -> Vec<Asset> {
+        let mut all = match self.recognizer {
+            Recognizer::Cohere(model) => vec![model],
+            Recognizer::Tiny { vietnamese, english, detector } => {
+                vec![vietnamese, english, detector]
+            }
+        };
+        all.extend([self.detector, self.punctuation, self.vocabulary]);
+        all
     }
 }
 
@@ -71,6 +85,29 @@ const LARGE_Q4: Asset = Asset {
     file: "cohere-transcribe-2.0-Q4_K_M.gguf",
     size: 1_404_711_296,
     sha256: "27ce7f9d9a69bf00353e8d69a17a4a79f070fad993a3e836ab76514589da8890",
+};
+
+/// tinyASR for Vietnamese, by Telegram, Apache-2.0. Packed with gzip, as all its files.
+const TINY_VI: Asset = Asset {
+    repository: "TelegramMessenger/TinyASR",
+    revision: "e536ec4abc61625b162a37275b9bdb6b23c1cc5d",
+    file: "models/vi.tzf.gz",
+    size: 36_794_068,
+    sha256: "57435cb0ccc03aabd571b15fe550dcb5474f7abc75d4e7f541aaa7d5cf6d25fe",
+};
+/// The same for English, Russian and Ukrainian.
+const TINY_EN: Asset = Asset {
+    file: "models/en-ru-uk.tzf.gz",
+    size: 33_400_935,
+    sha256: "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+    ..TINY_VI
+};
+/// Silero VAD in the format that tinyASR reads, MIT.
+const TINY_SILERO: Asset = Asset {
+    file: "models/silero_vad.onnx.gz",
+    size: 1_936_861,
+    sha256: "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+    ..TINY_VI
 };
 
 /// Silero VAD, MIT.
@@ -112,5 +149,6 @@ mod tests {
             assert!(!asset.name().contains('/'));
         }
         assert_eq!(SILERO.name(), "2aa269b7-ggml-silero-v6.2.0.bin");
+        assert_eq!(TINY_VI.name(), "57435cb0-vi.tzf.gz");
     }
 }

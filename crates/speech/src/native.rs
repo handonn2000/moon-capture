@@ -8,10 +8,48 @@ use transcribe_cpp::{
     Transcript, VadSession,
 };
 
-use crate::engine::{Engine, EngineError, SpeechDetector};
+use crate::{
+    engine::{Engine, EngineError, SpeechDetector},
+    models::{ModelFiles, Recognizer},
+    tiny::TinyEngine,
+};
 
 /// More threads than this gain little.
 const THREADS: usize = 4;
+
+/// The engine for a model. `language` is the main language of the speech, such as `vi`.
+///
+/// # Errors
+///
+/// Fails if a file is missing or damaged, or if there is not enough memory.
+pub fn load(
+    files: &ModelFiles,
+    language: &str,
+    processor: Processor,
+) -> Result<Box<dyn Engine>, EngineError> {
+    Ok(match &files.recognizer {
+        Recognizer::Cohere(model) => {
+            Box::new(NativeEngine::load(model, &files.detector, language, processor)?)
+        }
+        Recognizer::Tiny { vietnamese, english, detector } => {
+            let (model, language) =
+                if language == "vi" { (vietnamese, "vi") } else { (english, "en") };
+            Box::new(TinyEngine::load(model, detector, &files.detector, language)?)
+        }
+    })
+}
+
+pub(crate) fn threads() -> usize {
+    thread::available_parallelism().map_or(1, NonZero::get).min(THREADS)
+}
+
+/// The detector of speech, which is so small that the way to the graphics processor would take
+/// longer.
+pub(crate) fn load_detector(path: &Path) -> Result<Model, EngineError> {
+    transcribe_cpp::init_logging();
+    let options = ModelOptions { backend: Backend::Cpu, ..ModelOptions::default() };
+    Model::load_with(path, &options).map_err(EngineError::new)
+}
 
 /// Where the speech model runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,15 +94,13 @@ impl NativeEngine {
         };
         let model = model.map_err(EngineError::new)?;
         tracing::info!(backend = model.backend(), variant = model.variant(), "model loaded");
-        let threads = thread::available_parallelism().map_or(1, NonZero::get).min(THREADS);
         let options = SessionOptions {
-            n_threads: i32::try_from(threads).unwrap_or(1),
+            n_threads: i32::try_from(threads()).unwrap_or(1),
             ..SessionOptions::default()
         };
         Ok(Self {
             recognizer: model.session_with(&options).map_err(EngineError::new)?,
-            // So small that the way to the graphics processor would take longer.
-            detector: load(detector, Backend::Cpu).map_err(EngineError::new)?,
+            detector: load_detector(detector)?,
             options: RunOptions {
                 language: Some(language.to_owned()),
                 timestamps: TimestampKind::Word,

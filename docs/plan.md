@@ -138,8 +138,8 @@ so that a later version is not blocked.
   transcript goes there, too.
 
 **Transcript**
-- On or off. Two models: "Compact" (557 MB with its helpers, default) and "Accurate" (1.4 GB,
-  for Macs with 16 GB of memory or more).
+- On or off. Three models: "Compact" (557 MB with its helpers, default), "Accurate" (1.4 GB,
+  for Macs with 16 GB of memory or more) and "Tiny" (102 MB, for Macs with little memory or disk).
 - `.srt` with short subtitles. `.md` with a heading every ten minutes, the speaker
   and the time of each paragraph.
 - A replacement list for names and terms.
@@ -391,8 +391,8 @@ recorder starts a copy of the program.
 ```mermaid
 flowchart LR
   P["16 kHz audio<br/>1 s at a time"] --> V["Silero VAD<br/>speech or not, every 32 ms"]
-  V --> C["Segmenter<br/>at most 15 s, cut at pauses"]
-  C --> R["Cohere Transcribe 2<br/>words with times"]
+  V --> C["Segmenter<br/>at most 15 or 30 s, cut at pauses"]
+  C --> R["Cohere Transcribe 2 or tinyASR<br/>words with times"]
   R --> J[("Journal<br/>one line per segment")]
   J --> U["CunCAPU<br/>punctuation"]
   U --> D["Replacement list"]
@@ -406,6 +406,7 @@ flowchart LR
 - **Segments** end at pauses of at least 350 ms. Speech without a pause is cut at the
   quietest 100 ms in the second half of 15 s. Pauses shorter than 1 s are joined, and
   the model gets 1 s of context on both sides, without which it writes no punctuation.
+  tinyASR gets pieces of up to 30 s, joined over pauses of up to 3 s ([ADR 6](adr/0006-tinyasr-as-the-light-model.md)).
 - **Two tracks, one model.** The track with the oldest waiting segment is next.
 - **Journal.** A finished segment is appended and synced to disk. After a restart the
   transcriber drops a line that was cut short and goes on after the last segment. A
@@ -438,6 +439,9 @@ The text is never rewritten by a language model. What is in the transcript was h
 | Cohere Transcribe 2 Nano, Q8 | 528 MB | Apache-2.0 | "Compact", with Metal |
 | Cohere Transcribe 2 Nano, Q4 | 335 MB | Apache-2.0 | "Compact", processor only |
 | Cohere Transcribe 2, Q4 | 1.4 GB | Apache-2.0 | "Accurate" |
+| tinyASR for Vietnamese | 37 MB | Apache-2.0 | "Tiny", processor only |
+| tinyASR for English | 33 MB | Apache-2.0 | "Tiny", processor only |
+| Silero VAD in the format of tinyASR | 2 MB | MIT | "Tiny" |
 | Silero VAD 6.2 | 0.9 MB | MIT | Speech detection |
 | CunCAPU max 1.1.0 | 28 MB | CC BY-SA 4.0 | Punctuation |
 
@@ -575,6 +579,7 @@ Measured with the "Compact" model on Linux, 4 processor threads:
 | MP4 of 3 minutes with the `file` command | 12.5 s |
 | 3 hours and 7 minutes of news, talks and interviews, 19 recordings with known text | 3.46 % of the words wrong, 84.0 % of the English words and names right. ADR 4 measured 3.43 % and 84.2 % before. Took 16 minutes next to other work, at most 619 MB of memory |
 | The first 42 minutes of them with the "Accurate" model | 1.28 % of the words wrong instead of 1.96 %, 89.0 % of the English words and names right instead of 80.8 %. Took 11.5 minutes, at most 1.6 GB of memory |
+| The 3 hours and 7 minutes with the "Tiny" model | 3.80 % of the words wrong, 75.4 % of the English words and names right. 2.4 minutes of work for an hour, at most 0.2 GB of memory. See [ADR 6](adr/0006-tinyasr-as-the-light-model.md) |
 | 560 interviews from all 63 provinces, three hours of speech from the test part of [ViMD](https://aclanthology.org/2024.emnlp-main.426) | 10.1 % of the words wrong: 7.6 % in the South, 9.1 % in the North, 14.0 % in the Centre, where Quảng Bình and Bình Định are the hardest with 22 %. Counted as the authors do, it is 11.5 %. The best model of their paper, which was trained on this collection, has 12.2 % |
 
 ### Phase 3: capture

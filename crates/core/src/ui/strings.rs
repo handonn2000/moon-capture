@@ -196,6 +196,9 @@ texts! {
     accurate: "Accurate", "Chính xác";
     accurate_note: "Hears English words better. For Macs with 16 GB of memory or more.",
         "Nghe từ tiếng Anh tốt hơn. Nên có 16 GB bộ nhớ.";
+    tiny: "Tiny", "Siêu nhẹ";
+    tiny_note: "For Macs with little memory or disk space. Gets more English words wrong.",
+        "Cho máy ít bộ nhớ hoặc ít chỗ trống. Hay nghe nhầm từ tiếng Anh hơn.";
     model_note: "Runs on this Mac while you record. Speech is never sent anywhere.",
         "Chạy trên máy này trong lúc ghi. Tiếng nói không gửi đi đâu.";
     words_note: "Names and terms that are often heard wrong.",

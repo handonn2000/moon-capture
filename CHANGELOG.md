@@ -3,6 +3,13 @@
 All notable changes. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and versions follow [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- A third speech model, "Tiny", for Macs with little memory or disk space: 102 MB instead of
+  557 MB. It gets more English words wrong than the default model
+
 ## [0.1.2] - 2026-12-27
 
 The first version.

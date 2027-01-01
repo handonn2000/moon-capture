@@ -7,7 +7,7 @@
 
 use mooncapture_core::{journal::Span, transcript::Word};
 
-use crate::engine::FRAME;
+use crate::engine::{FRAME, Pieces};
 
 /// Samples per millisecond.
 const MS: u64 = 16;
@@ -21,10 +21,6 @@ const MIN_SPEECH: u64 = 200 * MS;
 const MIN_SILENCE: u64 = 350 * MS;
 /// Kept around speech, because the first sound of a word is quiet.
 const EDGE: u64 = 30 * MS;
-/// Speech after a shorter pause than this goes into the same piece.
-const JOIN: u64 = 1_000 * MS;
-/// Longest piece.
-const LONGEST: u64 = 15_000 * MS;
 /// Sound added on both sides of a piece. Without it the model writes no punctuation.
 const PAD: u64 = 1_000 * MS;
 /// Length of the pause that is looked for in speech without a break.
@@ -90,8 +86,12 @@ impl Tape {
 }
 
 /// Decides where pieces start and end, from the probability of speech.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Cutter {
+    /// Speech after a shorter pause than this goes into the same piece.
+    join: u64,
+    /// Longest piece.
+    longest: u64,
     /// Start of the speech that goes on now.
     start: Option<u64>,
     /// Start of the silence inside it.
@@ -103,6 +103,12 @@ struct Cutter {
 }
 
 impl Cutter {
+    /// Starts at a sample before which everything is done.
+    fn new(done: u64, pieces: Pieces) -> Self {
+        let (join, longest) = (pieces.join * MS, pieces.longest * MS);
+        Self { join, longest, start: None, quiet: None, held: None, done }
+    }
+
     /// Takes the frame that starts at `at`. Adds pieces to `out` that cannot change any more.
     fn frame(&mut self, at: u64, speech: f32, tape: &Tape, out: &mut Vec<Span>) {
         if speech >= SPEECH {
@@ -115,16 +121,16 @@ impl Cutter {
             }
         }
         if let Some(start) = self.start
-            && at + FRAME_LENGTH - start > LONGEST
+            && at + FRAME_LENGTH - start > self.longest
         {
-            let cut = tape.quietest(start + LONGEST / 2, start + LONGEST);
+            let cut = tape.quietest(start + self.longest / 2, start + self.longest);
             self.add(Span { from: start, to: cut }, out);
             self.start = Some(cut);
         }
         if let Some(held) = self.held {
             let grows = match self.start {
-                Some(_) => at - held.from <= LONGEST,
-                None => at.saturating_sub(held.to) < JOIN,
+                Some(_) => at - held.from <= self.longest,
+                None => at.saturating_sub(held.to) < self.join,
             };
             if !grows {
                 out.push(held);
@@ -146,7 +152,7 @@ impl Cutter {
     fn add(&mut self, new: Span, out: &mut Vec<Span>) {
         self.done = new.to;
         self.held = Some(match self.held {
-            Some(old) if new.from - old.to < JOIN && new.to - old.from <= LONGEST => {
+            Some(old) if new.from - old.to < self.join && new.to - old.from <= self.longest => {
                 Span { from: old.from, to: new.to }
             }
             old => {
@@ -162,7 +168,7 @@ impl Cutter {
     }
 }
 
-/// Collects sound and its speech probabilities, and returns pieces of at most 15 seconds.
+/// Collects sound and its speech probabilities, and returns pieces.
 #[derive(Debug)]
 pub(crate) struct Segmenter {
     tape: Tape,
@@ -175,10 +181,10 @@ pub(crate) struct Segmenter {
 
 impl Segmenter {
     /// Starts at a sample before which everything is done.
-    pub(crate) fn new(from: u64) -> Self {
+    pub(crate) fn new(from: u64, pieces: Pieces) -> Self {
         Self {
             tape: Tape { first: from, sound: Vec::new() },
-            cutter: Cutter { done: from, ..Cutter::default() },
+            cutter: Cutter::new(from, pieces),
             judged: from,
             before: from,
         }
@@ -254,7 +260,11 @@ mod tests {
 
     /// Runs a track in blocks, with a perfect detector.
     fn cut(sound: &[f32], from: usize, block: usize) -> Vec<Piece> {
-        let mut segmenter = Segmenter::new(from as u64);
+        cut_into(Pieces::default(), sound, from, block)
+    }
+
+    fn cut_into(limits: Pieces, sound: &[f32], from: usize, block: usize) -> Vec<Piece> {
+        let mut segmenter = Segmenter::new(from as u64, limits);
         let (mut pieces, mut judged) = (Vec::new(), from);
         for part in sound[from..].chunks(block) {
             let heard = part.as_ptr() as usize - sound.as_ptr() as usize;
@@ -266,7 +276,8 @@ mod tests {
                 judged += FRAME;
             }
             pieces.extend(segmenter.push(part, &speech));
-            assert!(segmenter.tape.sound.len() as u64 <= LONGEST + 3 * PAD + block as u64);
+            let needed = (limits.longest + limits.join) * MS + 2 * PAD + block as u64;
+            assert!(segmenter.tape.sound.len() as u64 <= needed);
         }
         pieces.extend(segmenter.finish());
         pieces
@@ -297,6 +308,16 @@ mod tests {
             (2000, 0.0),
         ]);
         near(&spans(&cut(&sound, 0, 16_000)), &[(2000, 7600), (10_600, 11_600)]);
+    }
+
+    #[test]
+    fn an_engine_can_ask_for_longer_pieces() {
+        let limits = Pieces { join: 3_000, longest: 30_000 };
+        let sound = track(&[(12_000, 0.5), (2000, 0.0), (12_000, 0.5), (4000, 0.0), (40_000, 0.5)]);
+        let pieces = spans(&cut_into(limits, &sound, 0, 16_000));
+        near(&pieces[..1], &[(0, 26_000)]);
+        assert!(pieces[1..].iter().all(|p| p.0 >= 29_900 && p.1 - p.0 <= 30_000), "{pieces:?}");
+        assert!(pieces.last().unwrap().1 >= 69_900);
     }
 
     #[test]
@@ -353,7 +374,7 @@ mod tests {
     fn a_later_start_in_silence_finds_the_same_pieces() {
         let sound = track(&[(1000, 0.5), (60_000, 0.0), (3000, 0.5), (3000, 0.0)]);
         let whole = cut(&sound, 0, 16_000);
-        let mut segmenter = Segmenter::new(0);
+        let mut segmenter = Segmenter::new(0, Pieces::default());
         let frames = 30 * 16_000 / FRAME;
         let speech: Vec<f32> = (0..frames).map(|f| if f < 31 { 0.9 } else { 0.1 }).collect();
         assert_eq!(segmenter.push(&sound[..frames * FRAME], &speech).len(), 1);
@@ -366,6 +387,6 @@ mod tests {
     #[test]
     fn silence_and_nothing_give_no_piece() {
         assert!(cut(&track(&[(20_000, 0.0)]), 0, 16_000).is_empty());
-        assert!(Segmenter::new(0).finish().is_empty());
+        assert!(Segmenter::new(0, Pieces::default()).finish().is_empty());
     }
 }

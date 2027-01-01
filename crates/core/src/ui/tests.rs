@@ -228,7 +228,7 @@ fn quitting_saves_the_recording_first() {
     assert_eq!(effects.last(), Some(&Effect::Quit));
 
     let mut d = driver();
-    d.models([5, 5]);
+    d.models([5, 5, 5]);
     d.click(Action::Download(Model::Compact));
     let effects = d.click(Action::Quit);
     assert_eq!(effects, [Effect::StopDownload(Model::Compact), Effect::Quit]);
@@ -449,7 +449,7 @@ fn a_recording_that_fails_says_why() {
 #[test]
 fn a_missing_model_is_one_click_away() {
     let mut d = driver();
-    d.models([500, 500]);
+    d.models([500, 500, 500]);
     assert_eq!(cards(&d.app), ["The speech model is missing"]);
     let (session, _) = d.start("Zoom");
     let effects = d.send(Event::TranscriberEnded(session.clone(), Some(3)));
@@ -474,7 +474,7 @@ fn a_missing_model_is_one_click_away() {
 #[test]
 fn a_transcript_does_not_wait_for_a_model_that_nobody_wants() {
     let mut d = driver();
-    d.models([0, 500]);
+    d.models([0, 500, 500]);
     d.click(Action::Set(Change::Model(Model::Accurate)));
     let (session, _) = d.start("Zoom");
     d.send(Event::TranscriberEnded(session.clone(), Some(3)));

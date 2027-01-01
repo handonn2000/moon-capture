@@ -109,11 +109,13 @@ pub enum Model {
     Compact,
     /// Better with English words, for Macs with 16 GB of memory or more.
     Accurate,
+    /// The smallest, for Macs with little memory or disk. Worse with English words.
+    Tiny,
 }
 
 impl Model {
     /// Every model, the default first.
-    pub const ALL: [Self; 2] = [Self::Compact, Self::Accurate];
+    pub const ALL: [Self; 3] = [Self::Compact, Self::Accurate, Self::Tiny];
 
     /// The model with a name in the catalogue.
     #[must_use]
@@ -127,6 +129,7 @@ impl Model {
         match self {
             Self::Compact => "compact",
             Self::Accurate => "accurate",
+            Self::Tiny => "tiny",
         }
     }
 }

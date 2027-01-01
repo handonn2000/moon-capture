@@ -105,14 +105,14 @@ With the app in Vietnamese, the text looks like this:
 
 ## Measured, not promised
 
-| | Compact model (default) | Accurate model |
-|---|---|---|
-| Download | 557 MB | 1.4 GB |
-| Memory for the transcript | about 0.6 GB | about 1.6 GB |
-| Wrong words in clear Vietnamese speech: news, talks, interviews | 2.0 % | 1.3 % |
-| English words and names that are right in it | 81 % | 89 % |
+| | Tiny model | Compact model (default) | Accurate model |
+|---|---|---|---|
+| Download | 102 MB | 557 MB | 1.4 GB |
+| Memory for the transcript | about 0.2 GB | about 0.6 GB | about 1.6 GB |
+| Wrong words in clear Vietnamese speech: news, talks, interviews | 2.4 % | 2.0 % | 1.3 % |
+| English words and names that are right in it | 71 % | 81 % | 89 % |
 
-Both models heard the same 42 minutes. In interviews with people from all 63 provinces, the compact
+All three heard the same 42 minutes. In interviews with people from all 63 provinces, the compact
 model gets 10 % of the words wrong: 8 % in the South, 9 % in the North and 14 % in the Centre. The
 [plan](docs/plan.md#6-implementation-phases) has all numbers and how they were measured.
 
